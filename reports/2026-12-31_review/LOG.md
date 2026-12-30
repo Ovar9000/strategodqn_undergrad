@@ -70,3 +70,8 @@ every option).
 | D1 | sampled 50.58 / 53.42%, greedy 53.40 / 54.37%, against the entropy-matched plain network 54.62 / 53.27% | passed (sampled narrowly) |
 | Exam | own games: sound; experts' games: belief gain -0.015 nats (shipped +0.190); certain Flags in real games 14 of 14 taken | the belief stays the open weakness, but the score against the experts rose |
 | D4 | Game of the Generals, 6x64 from random weights, 30 min: random 99.95%, scripted 95.35% (limits 95 and 70), mirror average 53.10% +-2.11 against plain | passed |
+
+## Round 6: Neon's sign-off
+All test numbers match their files. Corrected: figures of the 3.84 h network quoted for the finished one, the missing 39% on the scripted players' endgames, and a
+browser bug (a model exported for one board at a time was left half loaded; both kinds now tested in Chrome). Rejected: "0.088 has no source" (it is in
+`exam_line.txt`). Agreed change of order: a short exploiter against the learned setups comes before the next long run.

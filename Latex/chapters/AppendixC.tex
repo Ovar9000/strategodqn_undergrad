@@ -2838,8 +2838,9 @@ The last point was followed into complete games. In 1\,024 self-play games of \t
 decisions with a certain Flag in reach (the only hidden enemy piece that had never moved), and 16 were
 not taken. They came from 5 games, of which the side that missed the win went on to win 1, drew 2 and lost 2. The play-time filter
 (Section~\ref{sec:phase-b}) now plays such a capture whenever it is legal, in the Python player and in
-the browser. (The finished network took all 14 of its chances in as many games, which is too few to say that
-training removed the fault: in the constructed endgames its rate had fallen further, to 85.8\%.) The rule uses public facts only and can never be wrong, but it concerns fewer than 1\% of the games, so no gain in
+the browser. (The finished network took all 14 of its chances in 1\,024 games, which is too few to say that
+training removed the fault: in the constructed endgames its rate had fallen further, to 85.8\% in positions from its own games
+and 60.9\% in positions from the scripted players' games.) The rule uses public facts only and can never be wrong, but it concerns fewer than 1\% of the games, so no gain in
 win rate is claimed.
 
 The exam itself needed correction. Three limits were removed after a pilot, because they measured how

@@ -1581,7 +1581,8 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
   }
 
   // The mirror average needs a policy network on the full observation
-  function canMirror() { return !!session && session.outputNames[0] === 'policy' && inputPlanes === E.EXT_PLANES; }
+  var mirrorSupported = false;                             // set by loadModel: an old export may take one board at a time
+  function canMirror() { return !!session && mirrorSupported && session.outputNames[0] === 'policy' && inputPlanes === E.EXT_PLANES; }
   function withMirror(obs) {
     var two = new Float32Array(2 * obs.length);
     two.set(obs); two.set(E.mirrorObs(obs), obs.length);
@@ -1604,17 +1605,21 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
         }
       }
       session = s; inputPlanes = planes; modelName = name;
-      $('mirrorAvg').disabled = !canMirror();
+      mirrorSupported = false;
       $('mirrorAvg').checked = false;
-      if (canMirror()) {                                   // on by default only where it does not slow the game down
-        var blank = withMirror(new Float32Array(planes * 100));
-        await s.run({ obs: blank });
-        var t0 = performance.now();
-        await s.run({ obs: blank });
-        var ms = performance.now() - t0;
-        $('mirrorAvg').checked = ms <= 150;
-        log('Mirror look: ' + Math.round(ms) + ' ms a move, ' + (ms <= 150 ? 'on.' : 'off (it can be switched on).'));
+      if (s.outputNames[0] === 'policy' && planes === E.EXT_PLANES) {
+        try {                                              // on by default only where it does not slow the game down
+          var blank = withMirror(new Float32Array(planes * 100));
+          await s.run({ obs: blank });
+          var t0 = performance.now();
+          await s.run({ obs: blank });
+          var ms = performance.now() - t0;
+          mirrorSupported = true;
+          $('mirrorAvg').checked = ms <= 150;
+          log('Mirror look: ' + Math.round(ms) + ' ms a move, ' + (ms <= 150 ? 'on.' : 'off (it can be switched on).'));
+        } catch (e) { log('This model takes one board at a time: no mirror look.'); }
       }
+      $('mirrorAvg').disabled = !canMirror();
       updateModelInfo();
       log('Loaded model ' + name + '.');
     } catch (e) {

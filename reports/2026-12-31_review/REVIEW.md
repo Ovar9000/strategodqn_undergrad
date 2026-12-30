@@ -52,23 +52,24 @@ recipe, scaled down to one laptop, keeps improving for as long as it has been ru
 
 From the tactics exam and its follow-ups:
 
-- **Good:** values of the high pieces, refusing lost attacks (0.4% in its own games, but 1.9% in games of the scripted players), Spy against Marshal, Miner against Bomb.
+- **Good:** values of the high pieces, refusing lost attacks (0.3% in its own games, but 2.1% in games of the scripted players), Spy against Marshal, Miner against Bomb.
 - **Its belief only fits its own kind of player.** With the same setups, at ply 20: +0.195 nats over plain counting in its own games, -0.121 in
   games of the scripted players. The older networks, which trained against scripted players too, stay positive in both. The cause is the way the
   opponent moves, not the setups: at ply 0 there is no difference. The paper names the same risk for human opponents.
   The finished network is at -0.015 over all phases. It still beats the scripted players more often than its predecessor did, so this is a risk for the search and
   against people, not a loss that has been measured.
 - **It does not always take a certain win.** The network at 3.84 h passed up 16 of 38 certain Flags in 1,024 games; the finished one took all 14, but
-  misses 14% in constructed endgames. The play-time filter now takes them.
+  misses 14% in endgames built from its own games and 39% in those built from the scripted players' games. The play-time filter now takes them.
 - **It does not know that the board is symmetric.** The best move changed in 36% of mirrored positions. Averaging both answers is worth 2 to 4 points.
 
 ## 5. What to do next, in order
 
 1. **Test against people.** The browser page saves games. Ten games by a few players say more about section 4 than any self-play number.
-2. **Next long run: about 10% of games against rivals** (`--rivals`, new): older networks and scripted players. Accept only
+2. **A short exploiter against the final network with its setups** (`vec/exploit.py`, under an hour): are the learned setups exploitable? Before
+   another 8 hours are spent on them.
+3. **Next long run: about 10% of games against rivals** (`--rivals`, new): older networks and scripted players. Accept only
    if the belief gain on the scripted games is back above 0.1 nats and the head-to-head does not drop. Normalise the value loss first (it is
    now multiplied by 4, an effective weight of 2.0).
-3. Train a short exploiter against the final network with its setups (`vec/exploit.py`): how exploitable the learned setups are is unmeasured.
 4. Settle the exaggerated beliefs (compare `belief_temp` values), then repeat the search tests with the repaired sampler and with the belief of a
    network that saw varied opponents.
 5. Only then a larger network or longer observations: they multiply the training time.
