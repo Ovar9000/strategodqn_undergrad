@@ -126,6 +126,27 @@ def test_trainer_smoke_and_resume(tmp_path):
     assert torch.equal(pool.sort(1).values, diverse_setup_bank(20)[:1].sort(1).values.expand(12, -1))
 
 
+def test_games_against_rivals(tmp_path, monkeypatch):
+    """The rivals play only the side that is not learning, those moves are not trained on, and the log counts the games."""
+    import vec.damped as damped
+    asked, real = [], damped.outside_player
+
+    def spy(spec, dev):
+        p = real(spec, dev)
+        act = p.act
+        p.act = lambda env, idx=None: (asked.append(idx.numel()), act(env, idx))[1]
+        return p
+    monkeypatch.setattr(damped, 'outside_player', spy)
+    learners, gae = [], damped.side_gae
+    monkeypatch.setattr(damped, 'side_gae', lambda val, learner, *a, **k: (learners.append(learner.clone()), gae(val, learner, *a, **k))[1])
+    main(['--out', str(tmp_path), '--channels', '8', '--blocks', '1', '--envs', '16', '--steps', '6', '--minibatch', '8', '--bank-size', '20',
+          '--device', 'cpu', '--hours', '1', '--max-iters', '1', '--filter-q', '0', '--filter-min', '0', '--rivals', 'expert', '--p-rivals', '1',
+          '--eval-games', '4'])
+    assert sum(asked) > 0
+    assert (learners[0].float().mean() - 0.5).abs() < 0.01                 # every game: one learning side, one rival
+    assert sum(asked) >= int((~learners[0]).sum())
+
+
 def test_a_resumed_run_keeps_its_evaluation_clock():
     from vec.damped import since_last_eval
     assert since_last_eval(7200.0, []) == 0.0

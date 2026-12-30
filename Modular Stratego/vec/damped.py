@@ -44,7 +44,7 @@ from vec.net import NetPolicy, PolicyValueNet, belief_loss, load, masked_logits,
 from vec.ppo import side_gae
 from vec.setup_pool import describe, mcmc_steps, setup_value
 
-NEG = -1e9
+NEG, RIVAL = -1e9, 1000
 SCRIPTED = {'gotg-random': 'RandomPolicy', 'gotg-rules': 'RulePolicy'}      # opponents for --game gotg
 
 
@@ -192,6 +192,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--p-snapshot', type=float, default=0.0, help='share of games against a frozen snapshot')
     ap.add_argument('--snapshot-every', type=int, default=40)
     ap.add_argument('--league-size', type=int, default=6)
+    ap.add_argument('--rivals', nargs='*', default=[], help='fixed opponents from outside this run: network files, `expert`, '
+                    '`styles.json#1`, gotg-random, gotg-rules')
+    ap.add_argument('--p-rivals', type=float, default=0.1, help='share of games against --rivals (which are dealt setups from the bank), '
+                    'against forgetting how other kinds of player play')
     ap.add_argument('--no-battle', type=int, default=200, help='plies without a battle before a training draw')
     ap.add_argument('--bank', default=None, help='setup bank .pt ((M, squares) ranks); default: the bank of the game')
     ap.add_argument('--bank-size', type=int, default=20000)
@@ -211,6 +215,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--device', default=None)
     return ap
+
+
+def outside_player(spec: str, dev):
+    """A frozen player from a specification: a scripted one by name, or a network file (sampled moves)."""
+    if spec in SCRIPTED:
+        return getattr(vec.gotg, SCRIPTED[spec])()
+    from vec.verify import make_player
+    return make_player(spec, dev)(1.0, False)
 
 
 def load_bank(path: Optional[str], size: int, seed: int, dev, game=GAMES['stratego']) -> torch.Tensor:
@@ -279,7 +291,8 @@ def main(argv=None):
     refs = {}
     for spec in args.eval_ref:
         name, path = spec.split('=', 1)
-        refs[name] = getattr(vec.gotg, SCRIPTED[path])() if path in SCRIPTED else NetPolicy(load(path, dev).eval(), 1.0)
+        refs[name] = outside_player(path, dev)
+    rivals = [outside_player(p, dev) for p in args.rivals]
     if ck is not None:                          # not the random numbers of iteration 0 again (the banks keep their own seed)
         torch.manual_seed(args.seed + 1_000_003 * iteration)
     say(f'[damped] {args}' + (f' (resumed at iteration {iteration})' if ck is not None else ''))
@@ -294,7 +307,7 @@ def main(argv=None):
     env = game.make_env(N, dev, no_battle_plies=args.no_battle)
     ar = torch.arange(N, device=dev)
     buf = StateBuffer(T, N, env)
-    opponent = torch.full((N,), -1, dtype=torch.long, device=dev)     # -1 self-play, j = snapshot j
+    opponent = torch.full((N,), -1, dtype=torch.long, device=dev)     # -1 self-play, j = snapshot j, RIVAL + j = rival j
     learner_side = torch.ones(N, dtype=torch.long, device=dev)
     ends = torch.zeros(6, device=dev)
     tally = torch.zeros(3, device=dev)                                # vs snapshots: win / loss / draw
@@ -308,8 +321,16 @@ def main(argv=None):
             opponent[idx] = torch.where(use, torch.randint(0, len(league), (m,), device=dev), -1)
         learner_side[idx] = torch.randint(0, 2, (m,), device=dev) * 2 - 1
         if m:
-            env.reset(idx, draw_setups(m, bank, pool, args.setup_share), draw_setups(m, bank, pool, args.setup_share),
-                      torch.randint(0, 2, (m,), device=dev) * 2 - 1)
+            first, second = (draw_setups(m, bank, pool, args.setup_share) for _ in range(2))
+            side = torch.randint(0, 2, (m,), device=dev) * 2 - 1
+            if rivals:
+                use = torch.rand(m, device=dev) < args.p_rivals
+                opponent[idx] = torch.where(use, RIVAL + torch.randint(0, len(rivals), (m,), device=dev), opponent[idx])
+                own = draw_setups(m, bank, None, 0.0)                    # the rival's setup: never from our pool
+                rival_first = side != learner_side[idx]
+                first = torch.where((use & rival_first)[:, None], own, first)
+                second = torch.where((use & ~rival_first)[:, None], own, second)
+            env.reset(idx, first, second, side)
 
     def forward(model, obs, legal):
         with autocast():
@@ -336,6 +357,12 @@ def main(argv=None):
                     actions[ij] = torch.multinomial(lpj.exp(), 1).squeeze(1)
                     if t is not None:
                         buf.act[t, ij] = actions[ij].to(torch.int16)
+        for j, rival in enumerate(rivals):
+            ij = ((opponent == RIVAL + j) & ~is_learner).nonzero().flatten()
+            if ij.numel():
+                actions[ij] = rival.act(env, ij).to(actions.dtype)
+                if t is not None:
+                    buf.act[t, ij] = actions[ij].to(torch.int16)
         return actions, v, is_learner
 
     def finish(done, res, mover_side):
@@ -479,7 +506,9 @@ def main(argv=None):
             league.append(copy.deepcopy(ema).eval())
             if len(league) > args.league_size:                       # keep the oldest and the newest ones
                 league.pop(1)
-                opponent[opponent >= 1] -= 1
+                orphans = (opponent == 1).nonzero().flatten()
+                opponent[(opponent > 1) & (opponent < RIVAL)] -= 1
+                assign(orphans)                                      # their opponent is gone: deal them anew, not another opponent mid-game
         if iteration == 1 or iteration % 10 == 0:
             s = {k: float(x) / max(n_mb, 1) for k, x in sums.items()}
             say(f"[damped] it {iteration} {(time.time() - start) / 3600:.2f}h dec {decisions / 1e6:.1f}M roll {t_roll:.1f}s "
@@ -489,7 +518,7 @@ def main(argv=None):
                 f"games {count['games']} len {count['plies'] / max(count['games'], 1):.0f} ends flag {int(ends[1])} "
                 f"nomove {int(ends[2])} nobattle {int(ends[3])} limit {int(ends[4])}"
                 + (f' backrow {int(ends[5])}' if args.game == 'gotg' else '')
-                + (f" | snap {int(tally[0])}/{int(tally[1])}/{int(tally[2])}" if league else '')
+                + (f" | snap {int(tally[0])}/{int(tally[1])}/{int(tally[2])}" if league or rivals else '')
                 + (f" | pool V {float(pool_v.mean()):+.3f} sd {float(pool_v.std()):.3f} acc {pool_acc:.2f} tau {tau:.3f}"
                    if pool is not None else ''))
             if pool is not None and iteration % 100 == 0 and args.game == 'stratego':
