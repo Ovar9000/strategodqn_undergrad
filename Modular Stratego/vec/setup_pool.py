@@ -73,6 +73,7 @@ def describe(bank: torch.Tensor) -> Dict[str, float]:
     for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
         rr, cc = r + dr, c + dc
         ok = (rr >= 0) & (rr < 4) & (cc >= 0) & (cc < 10)
+        total += rr < 0                                      # in front of the first row: open ground
         sq = (rr.clamp(0, 3) * 10 + cc.clamp(0, 9))
         total += ok
         guarded += ok & (b[torch.arange(b.size(0)), sq] == BOMB)

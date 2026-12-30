@@ -19,7 +19,7 @@ from typing import Dict, Optional
 
 import torch
 
-from vec.engine import INITIAL_COUNTS, NUM_SQUARES, VecStratego
+from vec.engine import BOMB, FLAG, INITIAL_COUNTS, NUM_SQUARES, SCOUT, VecStratego
 from vec.net import load
 from vec.search import SearchConfig, SearchPolicy
 
@@ -62,6 +62,9 @@ def env_from_view(view: Dict, device) -> VecStratego:
     env.last[0] = torch.tensor(ints('last', 4, 0, 100), device=device)
     env.own_hist[0] = torch.tensor(ints('own_hist', 4, 0, 100), device=device)
     env.opp_hist[0] = torch.tensor(ints('opp_hist', 4, 0, 100), device=device)
+    moved = hidden & (env.opp_mov[0] | env.opp_long[0])
+    if int((hidden & env.opp_long[0]).sum()) > pool[SCOUT - 1] or int(moved.sum()) > sum(pool) - pool[FLAG - 1] - pool[BOMB - 1]:
+        raise ValueError('more moved pieces than the pool allows')
     env.done[0] = False
     env.legal = env._legal_mask(env.own, env.opp, env.own_hist)
     if not bool(env.legal.any()):
@@ -118,7 +121,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == '/api/info':
             return self._json(self.player.info()) if self._host_ok() else self._json({'error': 'unknown host'}, 403)
         if self.path == '/setups.json' and self.player.setups is not None:
-            return self._json(self.player.setups.tolist())
+            return self._json(self.player.setups.tolist()) if self._host_ok() else self._json({'error': 'unknown host'}, 403)
         return super().do_GET()
 
     def do_POST(self):

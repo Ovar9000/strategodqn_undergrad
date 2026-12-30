@@ -168,6 +168,11 @@ def policy_loss(logits: torch.Tensor, legal: torch.Tensor, act: torch.Tensor, ol
     return loss, st
 
 
+def since_last_eval(elapsed: float, history: list) -> float:
+    """Seconds of the run since its last evaluation, so that a resumed run keeps its evaluation times."""
+    return elapsed - 3600 * history[-1]['hours'] if history else 0.0
+
+
 # ------------------------------------------------------------------------------------ trainer
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -218,6 +223,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--save-every-min', type=float, default=10.0, help='how much training a crash can cost')
     ap.add_argument('--eval-ref', nargs='*', default=[], help='name=path of frozen reference networks')
     ap.add_argument('--keep', type=int, default=2, help='numbered checkpoints kept on disk')
+    ap.add_argument('--burn-in', type=int, default=0, help='plies played without training before the first iteration '
+                    '(also after a resume), so that the games in progress are of all ages and not all at ply 0')
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--device', default=None)
     return ap
@@ -289,6 +296,8 @@ def main(argv=None):
     for spec in args.eval_ref:
         name, path = spec.split('=', 1)
         refs[name] = load(path, dev).eval()
+    if ck is not None:                          # not the random numbers of iteration 0 again (the banks keep their own seed)
+        torch.manual_seed(args.seed + 1_000_003 * iteration)
     say(f'[damped] {args}' + (f' (resumed at iteration {iteration})' if ck is not None else ''))
 
     N, T = args.envs, args.steps
@@ -386,8 +395,21 @@ def main(argv=None):
             json.dump(history, f, indent=1)
 
     assign(ar)
+    if args.burn_in:
+        net.eval()
+        restart = torch.randint(0, args.burn_in, (N,), device=dev)     # ages end up spread over 0 .. burn_in
+        with torch.no_grad():
+            for t in range(args.burn_in):
+                assign((restart == t).nonzero().flatten())
+                actions, _, _ = choose(None)
+                mover = env.side.clone()
+                finish(*env.step(actions), mover)
+        ends.zero_()
+        tally.zero_()
+        count.update(plies=0.0, games=0)
     start = time.time() - elapsed0
-    last_eval = last_save = time.time()
+    last_save = time.time()
+    last_eval = last_save - since_last_eval(elapsed0, history)
     stop_path = os.path.join(args.out, 'STOP')
     while time.time() - start < args.hours * 3600 and (args.max_iters <= 0 or iteration < args.max_iters):
         progress = iteration / args.max_iters if args.max_iters > 0 else (time.time() - start) / (args.hours * 3600)

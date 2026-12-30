@@ -117,10 +117,28 @@ def test_trainer_smoke_and_resume(tmp_path):
     main(base + ['--max-iters', '3'])
     assert (tmp_path / 'net_final.pt').exists()
     main(base + ['--max-iters', '5', '--eval-ref', f"old={tmp_path / 'net_final.pt'}"])
-    main(base + ['--max-iters', '6', '--filter-q', '0.75', '--value-extra', '0.25'])
+    main(base + ['--max-iters', '6', '--filter-q', '0.75', '--value-extra', '0.25', '--burn-in', '5'])
     ck = torch.load(tmp_path / 'state.pt', weights_only=False)
     assert json.loads((tmp_path / 'history.json').read_text())[-2]['old']['games'] == 4
     assert ck['iteration'] == 6 and len(ck['league']) == 2
     assert len(list(tmp_path.glob('net_[0-9]*.pt'))) <= 2
     pool = torch.load(tmp_path / 'setups.pt', weights_only=True).long()
     assert torch.equal(pool.sort(1).values, diverse_setup_bank(20)[:1].sort(1).values.expand(12, -1))
+
+
+def test_a_resumed_run_keeps_its_evaluation_clock():
+    from vec.damped import since_last_eval
+    assert since_last_eval(7200.0, []) == 0.0
+    assert math.isclose(since_last_eval(3.84 * 3600, [{'hours': 0.76}, {'hours': 3.09}]), 0.75 * 3600)
+
+
+def test_a_resumed_run_does_not_replay_its_first_random_numbers(tmp_path, monkeypatch):
+    import vec.damped as damped
+    seeds, real = [], torch.manual_seed
+    monkeypatch.setattr(damped.torch, 'manual_seed', lambda s: (seeds.append(s), real(s))[1])
+    base = ['--out', str(tmp_path), '--channels', '8', '--blocks', '1', '--envs', '4', '--steps', '4', '--minibatch', '4',
+            '--bank-size', '20', '--device', 'cpu', '--hours', '1', '--filter-q', '0', '--filter-min', '0', '--seed', '9']
+    main(base + ['--max-iters', '1'])
+    first = seeds[-1]
+    main(base + ['--max-iters', '2'])
+    assert first == 9 and seeds[-1] != first

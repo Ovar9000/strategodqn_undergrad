@@ -32,14 +32,14 @@ STATE_FIELDS = ('own', 'opp', 'own_rev', 'opp_rev', 'own_mov', 'opp_mov', 'own_l
 @dataclass
 class SearchConfig:
     rollouts: int = 256          # per decision, shared by its candidate moves
-    depth: int = 20              # plies, the candidate move included; even = the leaf is our own turn
+    depth: int = 20              # plies, the candidate move included; even, so that the leaf is our own turn
     candidates: int = 10         # at most this many moves, the network's most likely ones
     min_prob: float = 0.003      # and none the network finds less likely than this
     eta: float = 0.02            # reverse KL to the network's policy
     alpha: float = 0.002         # reverse KL to the magnet
     gamma: float = 0.998         # discount per own decision, as in training
     draw: float = -0.5           # value of a draw, as in training
-    swaps: int = 60              # Metropolis swaps that refine each sampled arrangement
+    sweeps: int = 100            # Metropolis sweeps over all hidden squares that refine each sampled arrangement
     belief_temp: float = 1.0     # > 1 flattens the belief (robustness to unusual opponents)
     max_rows: int = 6144         # simulated games run at once
 
@@ -54,12 +54,12 @@ def copy_rows(env: VecStratego, rows: torch.Tensor) -> VecStratego:
 
 @torch.no_grad()
 def sample_worlds(belief_logits: torch.Tensor, opp: torch.Tensor, opp_rev: torch.Tensor, opp_mov: torch.Tensor,
-                  opp_long: torch.Tensor, worlds: int, swaps: int = 60, temp: float = 1.0) -> torch.Tensor:
+                  opp_long: torch.Tensor, worlds: int, sweeps: int = 100, temp: float = 1.0) -> torch.Tensor:
     """(B, worlds, 100) enemy ranks: revealed pieces as they are, hidden ones sampled with
     probability ~ prod_s belief(rank on s), subject to the public constraints.
 
     A sequential draw without replacement gives a consistent start (moved pieces first, so a legal
-    completion always exists); Metropolis swaps between hidden squares then remove the order bias."""
+    completion always exists); Metropolis sweeps over the hidden squares then remove the order bias."""
     B, dev = opp.size(0), opp.device
     M = B * worlds
     present = opp > 0
@@ -93,25 +93,30 @@ def sample_worlds(belief_logits: torch.Tensor, opp: torch.Tensor, opp_rev: torch
         r = (lp + g).argmax(1)
         w[ar, sq] = torch.where(live, r + 1, w[ar, sq])
         cnt[ar, r] -= live.float()
-    if H >= 2:
-        for _ in range(swaps):
-            i = order[ar, (torch.rand(M, device=dev) * n_hid).long().clamp(max=H - 1)]
-            j = order[ar, (torch.rand(M, device=dev) * n_hid).long().clamp(max=H - 1)]
-            ri, rj = w[ar, i], w[ar, j]
-            ok = (n_hid >= 2) & (ri > 0) & (rj > 0)
-            a, b = (ri - 1).clamp_min(0), (rj - 1).clamp_min(0)
-            delta = logb[ar, i, b] + logb[ar, j, a] - logb[ar, i, a] - logb[ar, j, b]
-            ok &= torch.rand(M, device=dev).clamp_min(1e-9).log() < delta
-            w[ar, i], w[ar, j] = torch.where(ok, rj, ri), torch.where(ok, ri, rj)
+    # Metropolis sweeps: each one pairs up all hidden squares at random and proposes to swap every pair. The
+    # pairs are disjoint, so they can be accepted independently; one sweep does the work of H / 2 single swaps.
+    pairs = H // 2
+    row = ar[:, None]
+    for _ in range(sweeps if pairs else 0):
+        slot = torch.rand(M, H, device=dev).masked_fill(torch.arange(H, device=dev) >= n_hid[:, None], 9.0).argsort(1)
+        i, j = order[row, slot[:, :2 * pairs:2]], order[row, slot[:, 1:2 * pairs:2]]                 # (M, pairs)
+        ok = 2 * torch.arange(pairs, device=dev) + 1 < n_hid[:, None]                                # both squares exist
+        ri, rj = w[row, i], w[row, j]
+        x, y = (ri - 1).clamp_min(0), (rj - 1).clamp_min(0)
+        delta = logb[row, i, y] + logb[row, j, x] - logb[row, i, x] - logb[row, j, y]
+        ok = ok & (torch.rand(M, pairs, device=dev).clamp_min(1e-9).log() < delta)
+        w[row, i], w[row, j] = torch.where(ok, rj, ri), torch.where(ok, ri, rj)
     return w.view(B, worlds, NUM_SQUARES)
 
 
 class SearchPolicy:
-    """The network plus search, as an arena policy. `temperature` 1 samples pi_search, 0 plays its mode."""
+    """The network plus search, as an arena policy. `temperature` 1 samples pi_search, 0 plays its mode, others sharpen or flatten it."""
 
     def __init__(self, net: PolicyValueNet, cfg: Optional[SearchConfig] = None, temperature: float = 1.0,
                  rollout_net: Optional[PolicyValueNet] = None, safe: bool = False, name: str = 'search'):
         self.net, self.cfg, self.temperature, self.safe, self.name = net, cfg or SearchConfig(), temperature, safe, name
+        if self.cfg.depth < 2 or self.cfg.depth % 2:
+            raise ValueError('depth must be even: an odd one ends on the enemy\'s turn, whose value is not minus ours')
         self.rollout_net = rollout_net or net
         self.last = None                      # details of the last call (for the player page)
 
@@ -153,7 +158,7 @@ class SearchPolicy:
             per = (c.rollouts // n_cand.clamp_min(1)).clamp(min=W)                      # worlds per position
             Wmax = int(per[search].max())
             worlds = sample_worlds(belief.float(), env.opp[idx], env.opp_rev[idx], env.opp_mov[idx],
-                                   env.opp_long[idx], Wmax, c.swaps, c.belief_temp)
+                                   env.opp_long[idx], Wmax, c.sweeps, c.belief_temp)
             reps = per[rows_g]
             g = rows_g.repeat_interleave(reps)
             k = rows_k.repeat_interleave(reps)
@@ -172,7 +177,10 @@ class SearchPolicy:
         score = (q + c.alpha * mag + c.eta * top_lp) / (c.alpha + c.eta)
         score = score.masked_fill(~cand, float('-inf'))
         post = torch.softmax(score, 1)
-        pick = torch.multinomial(post, 1).squeeze(1) if self.temperature > 0 else post.argmax(1)
+        if self.temperature > 0:
+            pick = torch.multinomial(torch.softmax(score / self.temperature, 1), 1).squeeze(1)
+        else:
+            pick = post.argmax(1)
         self.last = {'actions': top_a, 'prior': top_lp.exp(), 'q': q, 'se': se, 'post': post, 'cand': cand,
                      'value': v0.float()}
         return top_a.gather(1, pick[:, None]).squeeze(1)
@@ -190,7 +198,8 @@ class SearchPolicy:
             mover_is_root = d % 2 == 0
             z = res.float() if mover_is_root else -res.float()
             z = torch.where(res == 0, torch.full_like(z, c.draw), z)
-            val = torch.where(done, z * c.gamma ** (d // 2 + 1 if mover_is_root else (d + 1) // 2), val)
+            # as in training (vec.ppo.side_gae): a result counts in full for the decision it follows
+            val = torch.where(done, z * c.gamma ** (d // 2), val)
             live = (~sim.done).nonzero().flatten()
             if live.numel() == 0:
                 return val
