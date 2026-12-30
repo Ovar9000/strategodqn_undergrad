@@ -2595,7 +2595,7 @@ which matters because the setups are chosen by that value. The filter is a plaus
 random sample of the skipped decisions (12.5\% of a minibatch) enters the value loss, weighted so that
 its gradient matches that of all decisions. Its effect on playing strength has not been measured.
 
-\emph{A longer run (interim).} The changes that had helped were then combined in one run planned for eight
+\emph{A longer run.} The changes that had helped were then combined in one run planned for eight
 hours (\texttt{damped\_1}): the longer horizon, setups co-trained with the network
 (Section~\ref{sec:setup-pool}) and the corrected value loss. It started from the co-trained one-hour
 network. The table gives the checks made during training, 1\,000 sampled games each, with the new network on
@@ -2618,8 +2618,29 @@ their own learned setups, to see whether the lead came from the setups alone. It
 A review of the trainer before the run was resumed found three faults in the resume: the evaluation clock was reset, so each interruption
 postponed the next check by up to 45 minutes; the random numbers restarted with the same seed; and all
 games started again at ply 0, so the first updates saw only openings. The run was resumed with these corrected
-and with 512 plies played before the first update. At 3.85 hours it scored 86.9\% and 84.3\% against the two
-opponents of the table. It is a single run, and it does not
+and with 512 plies played before the first update. In the following checks it scored 86.9\%, 88.6\%, 89.3\%, 90.8\%, 92.2\%, 91.6\% and
+91.2\% against \texttt{ppo\_5\_10x128} (3.85 to 8.00 hours) and 84.3\%, 84.0\%, 86.0\%, 86.7\%, 88.9\%, 90.5\% and 90.1\% against the
+longer-horizon network. It played 300\,M decisions in all.
+
+\emph{Final test.} The comparison fixed on 2026-12-24 was the complete player, with its own setups, against
+\texttt{ppo\_5\_10x128} on the old bank, sampled, on two fresh seeds. All results below are pooled over two seeds:
+\begin{center}
+\small
+\begin{tabular}{lccc}
+Comparison (\texttt{damped\_1} against) & Games & Sampled & Greedy \\
+\texttt{ppo\_5\_10x128}, old bank (fixed beforehand) & 4\,000 & 91.8\% $\pm$ 0.8 & 90.4\% $\pm$ 0.9 \\
+\texttt{ppo\_5\_10x128}, both with their own learned setups & 2\,000 & 89.2\% $\pm$ 1.3 & 87.2\% $\pm$ 1.4 \\
+\texttt{ppo\_5\_10x128}, both on the old bank & 2\,000 & 73.3\% $\pm$ 1.9 & 68.7\% $\pm$ 2.0 \\
+itself at 3.84 hours & 2\,000 & 66.7\% $\pm$ 2.0 & 62.2\% $\pm$ 2.0 \\
+Scripted expert & 2\,000 & 98.0\% $\pm$ 0.6 & -- \\
+Scripted expert, second style & 2\,000 & 96.4\% $\pm$ 0.8 & -- \\
+\end{tabular}
+\end{center}
+On the same seeds \texttt{ppo\_5\_10x128} scored 96.3\% and 87.4\% against the two scripted players. The setups are a large part of
+the player: without them the lead falls from 91.8\% to 73.3\%. The value is no longer too high: over 443\,537
+decisions of 768 complete games it differed from the result by $+0.003$ ($\pm 0.009$), and at ply 0 on its own setups by
+$+0.004$ ($\pm 0.050$), where the earlier co-trained network had been 0.080 too high. The network met the rule for the web page and replaced
+\texttt{ppo\_5\_10x128} there. It is a single run, and it does not
 show how much each of the three changes contributes.
 
 \paragraph{Lesson.} Playing 3.8 times more games per hour did not by itself give a stronger player, and the first
@@ -2628,7 +2649,8 @@ plausible explanation read from the log did not survive its own test. A publishe
 comparison should also be checked against a common opponent and against greedy play before it is
 called an improvement of the method. A run that restarts its schedules should not be judged
 by its first check either: the point at which to give up was fixed in advance for the middle of the run, and
-stopping at the first check would have thrown away most of the gain.
+stopping at the first check would have thrown away most of the gain. Simply training longer was also worth more than the one-hour changes of the learning rate and the horizon: the
+network after 8 hours scored 66.7\% against itself after 3.84, those changes at most 52.5\%.
 
 % ------------------------------------------------------------------------------------------
 \section{Starting setups sampled from the network's own value}
@@ -2656,7 +2678,8 @@ so it may be exploitable by an opponent who expects an open Flag; this has not b
 \emph{Training with the pool.} In a one-hour run (\texttt{e4\_pool}) the pool kept following the
 network's value while the network trained, and each side was dealt a pool setup in 70\% of the games.
 After 100 iterations 31\% of the pool enclosed the Flag with Bombs, up from 0.9\%, which fits the
-expectation that an open Flag costs more once the opponents have met it in training. The comparison fixed beforehand gave
+expectation that an open Flag costs more once the opponents have met it in training. After the long run of Section~\ref{sec:damped} the share was
+76\%, with the Flag on the back row in 99.9\% of the setups, although nothing in the training mentions Bombs around a Flag. The comparison fixed beforehand gave
 both sides the old bank, and there the network lost to the same run without a pool: 45.2\% sampled and
 44.7\% greedy ($\pm 1.5$, 4\,000 games each). That test does not describe the player, who chooses its own
 setups. Complete players, each network with its own setups, were therefore compared as well, after the
@@ -2789,7 +2812,9 @@ of the strongest network is a model of its own kind of opponent. In positions fr
 per hidden piece better than counting; in positions from the scripted players' games it was 0.002\,nats better, against
 0.233 for the weaker \texttt{ppo\_5}, which had trained against such players. The loss was gradual from parent to
 child: 0.190 for \texttt{ppo\_5\_10x128}, 0.088 for \texttt{e4\_pool} after one hour of pure self-play from it, and 0.002 for
-\texttt{damped\_1} after 3.84 more hours. (3) In those same unfamiliar positions it also put 1.9\% of
+\texttt{damped\_1} after 3.84 more hours. At the end of the run, after 8 hours, it was $-0.015$. The playing strength against
+these players did not suffer: the finished network scored higher against them than \texttt{ppo\_5\_10x128} (Section~\ref{sec:damped}). The weak belief is
+therefore a risk mainly for the search of Section~\ref{sec:search}, which samples hidden pieces from it. (3) In those same unfamiliar positions it also put 1.9\% of
 its probability on attacks that were certain to fail, against 0.4\% in its own games. (4) No trained network always
 captured a Flag that was certain, in endgames built so that every other enemy piece was shown. In
 positions from \texttt{damped\_1}'s own games the capture was the first choice in 88.8\% of the cases for
@@ -2799,7 +2824,8 @@ The last point was followed into complete games. In 1\,024 self-play games of \t
 decisions with a certain Flag in reach (the only hidden enemy piece that had never moved), and 16 were
 not taken. They came from 5 games, of which the side that missed the win went on to win 1, drew 2 and lost 2. The play-time filter
 (Section~\ref{sec:phase-b}) now plays such a capture whenever it is legal, in the Python player and in
-the browser. The rule uses public facts only and can never be wrong, but it concerns fewer than 1\% of the games, so no gain in
+the browser. (The finished network took all 14 of its chances in as many games, which is too few to say that
+training removed the fault: in the constructed endgames its rate had fallen further, to 85.8\%.) The rule uses public facts only and can never be wrong, but it concerns fewer than 1\% of the games, so no gain in
 win rate is claimed.
 
 The exam itself needed correction. Three limits were removed after a pilot, because they measured how
@@ -2808,8 +2834,8 @@ impossible positions: pieces other than a Scout marked as having made a Scout's 
 positions in one sample), and questions without an acceptable answer. Tests of the
 positions, not of the scores, now check for both.
 
-\paragraph{Lesson.} Self-play makes a network strong against itself and can make it forget opponents it once
-understood; a head-to-head between two self-play networks cannot reveal this. A diagnostic test set is
+\paragraph{Lesson.} Self-play can make a network forget how opponents unlike itself behave, while it still beats them more and
+more often; the win rate alone hides this. A diagnostic test set is
 code like any other, and its positions should be verified against the rules before its scores are believed.
 
 % ------------------------------------------------------------------------------------------

@@ -1,0 +1,2 @@
+mean entropy: plain 0.479, mirror average 0.483 -> T* = 1.007; TV(plain, average) 0.158
+mirror_sampled     seed 303974: (969, 946, 85) 50.58% +-2.14 z 0.53 (92s)

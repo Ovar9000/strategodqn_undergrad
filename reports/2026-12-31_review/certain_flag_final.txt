@@ -1,0 +1,1 @@
+../runs/damped_1/net_final.pt: 1024 games, 14 decisions with a certain Flag in reach, 0 not taken (0.0%); 0 games (0.0%) with a miss, of which the same side still won 0 (0.0%), drew 0
