@@ -5,14 +5,12 @@ kill criterion is written down before an experiment starts. If no agreement: Son
 Branch: `next/damped-search-generality`. Times are local.
 
 ## State (update this first)
-- 03:03 `damped_1` at 4.9 h of 8 h (detached: `runs/damped_1/night.py`), due about 06:10. Its final tests follow by themselves in
-  `runs/damped_1/final_test.out`. Pause: create `runs/damped_1/STOP`.
-- Then `after.py` (also detached, waiting) runs D1 (`d1_mirror.txt`), 30 min of Game of the Generals (`runs/gotg_1.out`) and its test
-  (`gotg_test.txt`, ends with QUEUE DONE). Stop the queue: create `runs/damped_1/STOP_AFTER`.
-- By hand afterwards: replace the web model if P1 passes, D2 if D1 passes, normalise the value loss, Appendix C, REVIEW section 6.
+- 06:03 `damped_1` finished (8 h, 300 M decisions). 06:27 final tests done: P1 passed. 06:28 web page switched to it (old model in
+  `runs/ppo_5_10x128/web_backup`). 06:46 D1 passed; the browser player averages over the mirror.
+- 06:46 Game of the Generals run (`runs/gotg_1.out`), test in `gotg_test.txt` (QUEUE DONE), then D2 (`d2_distill.txt`, D2 DONE).
+- Not done on purpose: normalising the value loss. It is a change of scale that has to be tuned (0.5 against 2.0) in a run of its own.
 - Checks during training (1000 sampled games each, own setups): vs the shipped network 85.8% (3.1 h), 86.9% (3.85 h), 88.6% (4.63 h);
   vs e4_lam 79.7%, 84.3%, 84.0%.
-- Order agreed for 06:05-08:00: final tests, D1 (mirror test), Game of the Generals on the GPU, then D2 if time remains.
 
 ## Round 1: claims and what the checks said
 | Claim | By | Check | Verdict |
@@ -64,3 +62,10 @@ Confirmed and corrected: e4_lam is a sibling, not a parent, of damped_1 (the tru
 smallest question has 59 positions; the open bias of the product of marginals was missing from Appendix C; "runs unchanged" was overstated; results
 against snapshots and rivals are now counted separately. Not changed: a resumed run does not check that its options are the same as before (true of
 every option).
+
+## Results after the run
+| Id | Result | Verdict |
+|---|---|---|
+| P1 | vs shipped, own setups against the default bank: 91.55 / 92.00% (4,000 games); both own pools 89.2%; both default 73.3%; itself at 3.84 h 66.7%; experts 98.0% and 96.4% (shipped: 96.3% and 87.4%); value error +0.003 +-0.009 | passed, web model replaced |
+| D1 | sampled 50.58 / 53.42%, greedy 53.40 / 54.37%, against the entropy-matched plain network 54.62 / 53.27% | passed (sampled narrowly) |
+| Exam | own games: sound; experts' games: belief gain -0.015 nats (shipped +0.190); certain Flags in real games 14 of 14 taken | the belief stays the open weakness, but the score against the experts rose |

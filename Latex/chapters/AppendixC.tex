@@ -2781,9 +2781,23 @@ The learned part of the disagreement is noise by construction, and averaging rem
 
 \paragraph{Result.} The averaged player scored 52.5\% and 53.3\% against the same network without averaging
 (sampled, 2\,000 games on each of two seeds, $z = 2.3$ and $3.0$) and 55.5\% and 55.0\% greedy
-($z = 5.3$ and $4.8$). This was the exploratory measurement. The confirming test, with fresh seeds, the final network and two controls (the
-plain network sharpened to the same entropy, and an average of probabilities instead of logits), was
-fixed beforehand and is reported when that network is finished.
+($z = 5.3$ and $4.8$). This was the exploratory measurement. The confirming test used the finished network, fresh seeds and
+two controls, and its criteria were fixed before the games. All lines are 4\,000 games on the old bank over two seeds:
+\begin{center}
+\small
+\begin{tabular}{lcc}
+Player & Opponent & Score \\
+Mirror average, sampled & plain, sampled & 52.0\% $\pm$ 1.5 \\
+Mirror average, greedy & plain, greedy & 53.9\% $\pm$ 1.5 \\
+Mirror average, sampled & plain at equal entropy & 54.0\% $\pm$ 1.5 \\
+Average of probabilities, sampled & plain, sampled & 50.9\% $\pm$ 1.5 \\
+Plain at equal entropy & plain, sampled & 49.8\% $\pm$ 1.5 \\
+\end{tabular}
+\end{center}
+With its own setups on both sides the averaged player scored 54.6\% ($\pm 1.5$). All criteria were met, the sampled one narrowly (one
+seed gave 50.6\%, the limit was 50.5\%). The average is not a sharper policy: its mean entropy (0.483) was
+that of the plain network (0.479). In the browser the two evaluations took 52\,ms per move on the laptop, so
+the player on the web page now uses them, except on a computer where they take more than 150\,ms.
 
 \paragraph{Lesson.} A symmetry of the game that the network does not have is measurable in one minute without
 playing a game: compare its answers for a position and its mirror image. The disagreement is an error of
