@@ -5,8 +5,11 @@ kill criterion is written down before an experiment starts. If no agreement: Son
 Branch: `next/damped-search-generality`. Times are local.
 
 ## State (update this first)
-- 02:46 `damped_1` at 4.7 h of 8 h (detached: `runs/damped_1/night.py`), due about 06:05. Final tests follow by themselves in
+- 03:03 `damped_1` at 4.9 h of 8 h (detached: `runs/damped_1/night.py`), due about 06:10. Its final tests follow by themselves in
   `runs/damped_1/final_test.out`. Pause: create `runs/damped_1/STOP`.
+- Then `after.py` (also detached, waiting) runs D1 (`d1_mirror.txt`), 30 min of Game of the Generals (`runs/gotg_1.out`) and its test
+  (`gotg_test.txt`, ends with QUEUE DONE). Stop the queue: create `runs/damped_1/STOP_AFTER`.
+- By hand afterwards: replace the web model if P1 passes, D2 if D1 passes, normalise the value loss, Appendix C, REVIEW section 6.
 - Checks during training (1000 sampled games each, own setups): vs the shipped network 85.8% (3.1 h), 86.9% (3.85 h), 88.6% (4.63 h);
   vs e4_lam 79.7%, 84.3%, 84.0%.
 - Order agreed for 06:05-08:00: final tests, D1 (mirror test), Game of the Generals on the GPU, then D2 if time remains.
@@ -47,3 +50,11 @@ Game of the Generals CPU smoke (12 min, 32x2): vs random 86.8 / 83.0 / 77.5%, vs
 | A certain Flag should be forced by the play-time filter | Claude | 16 of 38 chances missed in 1024 self-play games; 1 of those 5 games won | done, Python and browser |
 
 For the next long run (agreed): 5 to 10% of games against older or scripted players and varied setups, against the over-specialisation.
+
+## After round 4
+- Belief by phase (`belief_by_phase.txt`): same setups for all games, equal gain at ply 0, at ply 20 +0.195 in its own games and -0.121 in the
+  experts' games. So it misreads moves; Neon's setup explanation is refuted.
+- Trainer: `--rivals` / `--p-rivals` (fixed outside opponents) for the next long run; evicted snapshots no longer swap opponents mid-game.
+  Without rivals and snapshots the trained weights are bit-identical to before.
+- Game of the Generals GPU trials: 4 min with few updates per game failed (53% vs random); 6 min with 32 updates per iteration
+  reached 99.2% vs random and 27.4% vs rules. The second setting is used for the 30-minute run.
