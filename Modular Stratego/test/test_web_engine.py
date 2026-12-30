@@ -40,6 +40,7 @@ def record_game(seed, max_turns, no_battle):
                       'indices': sorted(legal_action_indices(moves, state.current_player)),
                       'obs_nonzero': torch.nonzero(torch.cat([obs[:28], 0 * obs[28:30], obs[30:32]]).flatten()).flatten().tolist(),
                       'outlook': [round(float(v), 5) for v in obs[32:].flatten()],
+                      'base': [round(float(v), 5) for v in obs.flatten()],
                       # planes 41-58 (vec/engine.py), which the policy-value network also reads
                       'extra': [round(float(v), 5) for v in full_observation([state], [state.current_player])[0, 41:].flatten()],
                       'no_battle_plane': float(obs[28, 0, 0]), 'progress_plane': float(obs[29, 0, 0]),
@@ -60,6 +61,28 @@ def test_browser_engine_matches_the_python_environment(tmp_path):
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr + out.stdout
     assert out.stdout.startswith('ok')
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_view_sent_to_the_search_server_rebuilds_the_position(tmp_path):
+    """play.html's Game.playerView -> vec.serve.env_from_view gives the same 59 planes and legal moves
+    as the Python environment, and never names a hidden piece."""
+    from vec.serve import HIDDEN, env_from_view
+    games = [record_game(seed, max_turns=1500, no_battle=200) for seed in (11, 12)]
+    path, views_path = tmp_path / 'games.json', tmp_path / 'views.json'
+    path.write_text(json.dumps(games))
+    out = subprocess.run([NODE, os.path.join(ROOT, 'web', 'test_engine.js'), str(path), str(views_path)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr + out.stdout
+    views = json.loads(views_path.read_text())
+    plies = [p for g in games for p in g['plies']]
+    assert len(views) == len(plies) > 200
+    for view, p in list(zip(views, plies))[::5]:
+        env = env_from_view(view, torch.device('cpu'))
+        want = torch.tensor(p['base'] + p['extra'])
+        assert torch.allclose(env.observe()[0].flatten(), want, atol=2e-4)
+        assert env.legal[0].nonzero().flatten().tolist() == p['indices']
+        assert sum(view['pool']) == view['opp'].count(HIDDEN)
 
 
 @pytest.mark.skipif(not (importlib.util.find_spec('onnx') and importlib.util.find_spec('onnxruntime')),

@@ -87,6 +87,29 @@ def test_verify_cli_plays_balanced_games_and_writes_json(tmp_path):
         verify.main([str(a), str(b), '--games', '10', '--seeds', '3'])
 
 
+def test_verify_deals_a_player_its_own_setups_and_accepts_an_expert(tmp_path, monkeypatch):
+    import vec.ladder
+    from vec.setups import diverse_setup_bank
+    a, pool = tmp_path / 'a.pt', tmp_path / 'setups.pt'
+    save(PolicyValueNet(channels=8, blocks=1), str(a))
+    mine = diverse_setup_bank(20, seed=5)[:3]
+    torch.save(mine.to(torch.uint8), pool)
+    seen, real = [], vec.ladder.play_match_balanced
+
+    def spy(pa, pb, games, bank, device, bank_b=None):
+        seen.append((bank, bank_b, pb))
+        return real(pa, pb, games, bank, device, bank_b=bank_b)
+    monkeypatch.setattr(vec.ladder, 'play_match_balanced', spy)
+    res = verify.main([str(a), 'expert', '--games', '4', '--seeds', '3', '--bank-size', '40', '--modes', 'sampled_raw',
+                       '--device', 'cpu', '--setups-a', str(pool)])
+    bank, bank_b, pb = seen[0]
+    assert torch.equal(bank, mine) and torch.equal(bank_b, diverse_setup_bank(40, seed=3)) and pb.name == 'expert'
+    assert res['setups_a'] == str(pool) and res['setups_b'] is None
+    verify.main([str(a), str(a), '--games', '4', '--seeds', '3', '--bank-size', '40', '--modes', 'sampled_raw',
+                 '--device', 'cpu'])
+    assert torch.equal(seen[1][0], seen[1][1])                       # no pools: one bank for both, as before
+
+
 # ---------------------------------------------------------------- ONNX provenance + deployed model
 
 @pytest.mark.skipif(not HAVE_ORT, reason='onnx / onnxruntime are not installed')

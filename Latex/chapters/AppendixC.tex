@@ -2540,6 +2540,188 @@ cost, which shows that a capacity claim should rest on a pre-chosen head-to-head
 on held-out seeds, not on the best-looking derived figure.
 
 % ------------------------------------------------------------------------------------------
+\section{Is PPO the right method? A damped self-play trainer at equal wall time}
+\label{sec:damped}
+
+\paragraph{Change.} A second trainer (\texttt{vec/damped.py}) was written next to the PPO trainer.
+It is also a clipped policy gradient, but follows the training recipe published for the superhuman
+Stratego agent Ataraxos \cite{Ataraxos2025}: it uses raw (not normalised) advantages, trains once
+on only the quarter of the decisions with the largest absolute advantage, adds a KL penalty towards
+the policy that played the games (0.1) and an annealed KL penalty towards a uniform choice of piece
+and then of move (0.01 falling to 0.003 here), uses $\lambda = 0.5$ for the advantage and 0.8 for
+the value target, plays only against itself, and evaluates an exponential average of the weights.
+The PPO trainer trains twice on every decision and gives 55\% of its games to scripted, random or
+frozen older opponents.
+
+\paragraph{Why.} The question was whether PPO is the best choice for training on one laptop GPU. A
+study of more than 7\,000 training runs found that methods built on fictitious play, double oracle
+or counterfactual regret did not outperform generic policy gradients in hidden-information games
+\cite{Rudolph2026PolicyGradient}, so the method family was kept and its ingredients were compared
+instead. A profile of the PPO trainer on the 10$\times$128 network showed that about 80\% of its
+time went into the weight updates, not into playing. Training on only the most informative
+decisions was reported to halve the cost of an iteration in another game \cite{Straka2026Generals}.
+
+\paragraph{Result.} Both trainers started from \texttt{ppo\_5\_10x128} and ran for one hour each on
+the same laptop. The damped trainer played 41.2\,M decisions and PPO 10.7\,M (3.8 times fewer). The
+primary comparison, fixed beforehand, was the sampled head-to-head over 2\,000 games on two fresh
+seeds: the damped network scored 52.7\% ($\pm 2.2$, $z = 2.4$; 53.6\% and 51.9\% per seed). The other
+measurements do not support a real advantage. With greedy moves the score was 49.5\% ($\pm 2.1$), and
+against their common starting network the two scored 54.5\% (damped) and 54.8\% (PPO), a difference
+well inside the noise. One seed per trainer was run. The log suggests one reason: with the learning
+rate falling quadratically from $10^{-4}$ to $10^{-5}$, the KL divergence between successive policies
+was 0.0027 after ten iterations and 0.0006 at the end, and at most 3\% of the decisions reached the
+clipping limit after the tenth iteration, so the damped trainer hardly used its extra games.
+
+This explanation was then tested. Two more one-hour runs changed only the learning rate, which fell
+more slowly: from $3 \times 10^{-4}$ and from $10^{-4}$, both to $3 \times 10^{-5}$. Against the first
+damped network they scored 50.3\% and 52.1\% sampled ($\pm 2.2$, neither significant) and 52.5\% and
+52.2\% greedy ($\pm 2.1$), over 2\,000 games each. Larger steps therefore helped little, if at all, and
+the step size was not the main reason for the tie.
+
+The search experiment of Section~\ref{sec:search} suggested another cause: looking ten plies ahead was
+worth much more than looking four, while $\lambda = 0.5$ credits a move mostly with what happens in the
+next few plies. A further one-hour run raised $\lambda$ to 0.85 for the advantage and 0.95 for the
+value. Against the otherwise identical run with 0.5 and 0.8 it scored 52.5\% sampled ($\pm 1.5$,
+$z = 3.3$) and 53.1\% greedy ($\pm 1.5$, $z = 4.2$) over 4\,000 games each, the only change so far that
+was positive in both modes and on every seed.
+
+A later review of the code raised a side effect of the filter. The value was also trained on the filtered
+decisions only, so results that agreed with the estimate were never seen, which can bias it by up to about the
+threshold (0.04 to 0.09 in these runs). The value was therefore compared with the discounted results
+of 768 complete self-play games. It was too high by 0.039 ($\pm 0.010$) for the network co-trained with its
+setups (Section~\ref{sec:setup-pool}) and by 0.026 ($\pm 0.012$) for the longer-horizon network. On the
+co-trained network's own setups the first value was 0.166 and the result 0.086 (a gap of $0.080 \pm 0.052$),
+which matters because the setups are chosen by that value. The filter is a plausible cause, not a proven one. From the next run on, a
+random sample of the skipped decisions (12.5\% of a minibatch) enters the value loss, weighted so that
+its gradient matches that of all decisions. Its effect on playing strength has not been measured.
+
+\emph{A longer run (interim).} The changes that had helped were then combined in one run planned for eight
+hours (\texttt{damped\_1}): the longer horizon, setups co-trained with the network
+(Section~\ref{sec:setup-pool}) and the corrected value loss. It started from the co-trained one-hour
+network. The table gives the checks made during training, 1\,000 sampled games each, with the new network on
+its own setups and the opponent on the old bank ($\pm 2$ to $\pm 3$):
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+Opponent & 0.76\,h & 1.54\,h & 2.31\,h & 3.09\,h \\
+\texttt{ppo\_5\_10x128} & 65.8\% & 75.8\% & 83.2\% & 85.8\% \\
+Longer-horizon network & 57.6\% & 67.5\% & 77.8\% & 79.7\% \\
+\end{tabular}
+\end{center}
+The starting network had scored 61.9\% ($\pm 2.1$) against the longer-horizon network, so the first check
+looked like a small loss. The entropy penalty, the learning rate and the setup temperature had just been set back
+to their high starting values, which is a likely but untested reason. The run was paused after 3.84 hours, and the
+test on fresh seeds that was fixed beforehand is still to be played. It is a single run, and it does not
+show how much each of the three changes contributes.
+
+\paragraph{Lesson.} Playing 3.8 times more games per hour did not by itself give a stronger player, and the first
+plausible explanation read from the log did not survive its own test. A published setting
+($\lambda = 0.5$) also did not carry over to a much smaller network and budget. A small win in the one pre-chosen
+comparison should also be checked against a common opponent and against greedy play before it is
+called an improvement of the method. A run that restarts its schedules should not be judged
+by its first check either: the point at which to give up was fixed in advance for the middle of the run, and
+stopping at the first check would have thrown away most of the gain.
+
+% ------------------------------------------------------------------------------------------
+\section{Starting setups sampled from the network's own value}
+\label{sec:setup-pool}
+
+\paragraph{Change.} The starting setups had always come from a fixed bank of varied, hand-designed
+patterns. A second source was added (\texttt{vec/setup\_pool.py}): a pool of setups drawn with
+probability proportional to $\exp(V(s)/\tau)$, where $V(s)$ is the network's value of the first
+position with setup $s$ and $\tau = 0.03$. This distribution maximises the expected value plus
+$\tau$ times the entropy, so the pool favours setups the network rates highly and still stays
+varied. The samples come from a Metropolis chain that swaps two pieces at a time, so no separate
+setup network is needed.
+
+\paragraph{Why.} Ataraxos trains a network to choose its setups \cite{Ataraxos2025}, while our agent
+was dealt setups that had never been adapted to its own play.
+
+\paragraph{Result.} With \texttt{ppo\_5\_10x128}, 600 steps on 2\,048 chains took 52\,s and raised the
+mean value from $+0.161$ to $+0.356$; it had settled by step 200, and all 2\,048 setups were
+different. The same network then played both sides, with the pool's setups against the bank's: the
+pool won 1\,135, lost 858 and drew 7 of 2\,000 games (56.9\%). The pool looks unlike a human's
+setups. It keeps the Flag on the back row in 94\% of the setups (61\% in the bank) but encloses it
+with Bombs in only 0.9\% (68\% in the bank). It was fitted against this network and the old bank only,
+so it may be exploitable by an opponent who expects an open Flag; this has not been measured.
+
+\emph{Training with the pool.} In a one-hour run (\texttt{e4\_pool}) the pool kept following the
+network's value while the network trained, and each side was dealt a pool setup in 70\% of the games.
+After 100 iterations 31\% of the pool enclosed the Flag with Bombs, up from 0.9\%, which fits the
+expectation that an open Flag costs more once the opponents have met it in training. The comparison fixed beforehand gave
+both sides the old bank, and there the network lost to the same run without a pool: 45.2\% sampled and
+44.7\% greedy ($\pm 1.5$, 4\,000 games each). That test does not describe the player, who chooses its own
+setups. Complete players, each network with its own setups, were therefore compared as well, after the
+first result was known (2\,000 sampled games each, $\pm 2$):
+\begin{center}
+\small
+\begin{tabular}{llc}
+Player & Opponent & Score \\
+Co-trained network, its pool & same run without pool, old bank & 65.5\% \\
+Co-trained network, its pool & same run without pool, static pool & 68.6\% \\
+Co-trained network, its pool & longer-horizon network, old bank & 61.9\% \\
+Same run without pool, static pool & same run without pool, old bank & 61.9\% \\
+\end{tabular}
+\end{center}
+
+\paragraph{Lesson.} A trained value network already contains a setup policy: sampling from it gave a
+clear gain in under a minute, without training anything. A setup distribution fitted against fixed
+opponents is a best response to them, however, and should be trained together with the player before
+it is trusted against a new opponent. The two tests gave opposite verdicts on the same network, so
+a benchmark must play the agent the way it will be used, setups included.
+
+% ------------------------------------------------------------------------------------------
+\section{Search at play time over sampled hidden pieces}
+\label{sec:search}
+
+\paragraph{Change.} The network can now search before it moves (\texttt{vec/search.py}), following the
+test-time search of Ataraxos \cite{Ataraxos2025}. For each decision it samples complete arrangements
+of the enemy's hidden pieces from the network's belief head, keeping only arrangements that agree with
+everything public. It tries up to ten of the network's own candidate moves in these arrangements,
+lets the network play both sides for a few more plies, and averages the value of the positions
+reached. The move is then drawn from the network's policy re-weighted by these averages, with a
+penalty that keeps it close to the policy unless the evidence is strong.
+
+\paragraph{Why.} The strength of the shipped player came from a single network evaluation per move,
+although a move in a real game leaves the laptop's GPU idle for seconds. The published search raised
+Ataraxos from 2095 to 2218 Elo \cite{Ataraxos2025}.
+
+\paragraph{Result.} \texttt{ppo\_5} (6$\times$64) with 200 rollouts per decision played 300 games
+against the same network without search, both sampling their moves:
+\begin{center}
+\small
+\begin{tabular}{lccc}
+Rollout length (plies) & Won / lost / drawn & Score & Time for 300 games (s) \\
+4 & 198 / 97 / 5 & 66.8\% $\pm$ 2.7 & 667 \\
+10 & 241 / 56 / 3 & 80.8\% $\pm$ 2.3 & 1405 \\
+20 & 246 / 50 / 4 & 82.7\% $\pm$ 2.2 & 2455 \\
+\end{tabular}
+\end{center}
+(standard errors). The step from 10 to 20 plies is within the noise. Because the gain is larger than
+the published one, the search was checked for access to hidden information: in 48 positions from games
+of the trained network, every hidden enemy rank was shuffled in a way consistent with the public
+facts, and the search returned identical estimates and moves each time. Two limits remained. The
+opponent was the same network that the search uses to predict replies, which favours the search; and
+one seed was used.
+
+The first limit was then tested against a different and stronger opponent. The small network with search
+(200 rollouts of 10 plies) played 200 games against \texttt{ppo\_5\_10x128} without search and won 145,
+lost 54 and drew 1 (72.8\% $\pm$ 3.1, standard error). The gain is smaller than against its own network
+(80.8\%) but does not depend on predicting the opponent exactly.
+
+The larger network, which is the one on the web page, was tested last. To save time \texttt{ppo\_5} played the
+simulated games and \texttt{ppo\_5\_10x128} judged only the positions they ended in. Against
+\texttt{ppo\_5\_10x128} without search it won 146, lost 51 and drew 3 of 200 games (73.8\% $\pm$ 3.1). Search
+therefore helps the larger network as well. Against this same opponent the small and the large network with
+search scored the same within the noise (72.8\% and 73.8\%), so these games do not show that the larger network
+is still worth its cost once search is added. All search tests used the same seed.
+
+\paragraph{Lesson.} For a small network, a few hundred short simulated games per move were worth more
+than the last two rounds of training (60.7\% for \texttt{ppo\_4} and about 57\% for \texttt{ppo\_5}, each
+against its parent), and they need no training. An unexpectedly large
+gain in a hidden-information game should first be tested for a leak of the hidden information.
+
+% ------------------------------------------------------------------------------------------
 \section{Engineering notes}
 \label{sec:engineering}
 

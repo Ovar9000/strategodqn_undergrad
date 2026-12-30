@@ -1,0 +1,4 @@
+../runs/e4_pool/net_final.pt,../runs/e4_pool/setups.pt vs ../runs/e3_lr1/net_final.pt,default: 1256/634/110 score 65.5% +- 2.0 (95%) z +15.10 plies 443 seed 922899
+../runs/e3_lr1/net_final.pt,../runs/search/pool_ppo5big.pt vs ../runs/e3_lr1/net_final.pt,default: 1222/745/33 score 61.9% +- 2.1 (95%) z +11.08 plies 279 seed 446745
+../runs/e4_pool/net_final.pt,../runs/e4_pool/setups.pt vs ../runs/e3_lr1/net_final.pt,../runs/search/pool_ppo5big.pt: 1345/602/53 score 68.6% +- 2.0 (95%) z +18.18 plies 379 seed 95930
+../runs/e4_pool/net_final.pt,../runs/e4_pool/setups.pt vs ../runs/e4_lam/net_final.pt,default: 1185/708/107 score 61.9% +- 2.1 (95%) z +11.31 plies 475 seed 935278

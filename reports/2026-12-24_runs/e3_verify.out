@@ -1,0 +1,20 @@
+[verify] A=../runs/e3_lr3/net_final.pt
+[verify] B=../runs/cmp_damped/net_final.pt
+[verify] seeds [963068, 76435], 1000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 963068: 495/475/30 score 51.00%  (48s)
+[verify] sampled_raw  seed 76435: 480/488/32 score 49.60%  (93s)
+[verify] greedy_raw   seed 963068: 481/440/79 score 52.05%  (138s)
+[verify] greedy_raw   seed 76435: 479/421/100 score 52.90%  (182s)
+sampled_raw  seeds 51.00 / 49.60  pooled 50.30% (+-2.16, z +0.27, Holm p 0.785)  <- PRIMARY
+greedy_raw   seeds 52.05 / 52.90  pooled 52.48% (+-2.09, z +2.32, Holm p 0.0403)
+verdict (sampled_raw): no clear difference (z +0.27); web-model rule >= 53% every seed: False
+[verify] A=../runs/e3_lr1/net_final.pt
+[verify] B=../runs/cmp_damped/net_final.pt
+[verify] seeds [300670, 740433], 1000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 300670: 503/462/35 score 52.05%  (48s)
+[verify] sampled_raw  seed 740433: 504/463/33 score 52.05%  (91s)
+[verify] greedy_raw   seed 300670: 485/422/93 score 53.15%  (134s)
+[verify] greedy_raw   seed 740433: 465/442/93 score 51.15%  (178s)
+sampled_raw  seeds 52.05 / 52.05  pooled 52.05% (+-2.15, z +1.87, Holm p 0.0865)  <- PRIMARY
+greedy_raw   seeds 53.15 / 51.15  pooled 52.15% (+-2.08, z +2.02, Holm p 0.0865)
+verdict (sampled_raw): no clear difference (z +1.87); web-model rule >= 53% every seed: False

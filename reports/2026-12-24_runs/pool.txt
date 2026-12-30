@@ -1,0 +1,9 @@
+start: V +0.161 (sd 0.204) {'square_entropy': 2.1645236015319824, 'flag_back_row': 0.60888671875, 'flag_corner': 0.28271484375, 'flag_sealed_by_bombs': 0.68115234375, 'scouts_front_row': 3.71875, 'bombs_front_row': 0.47998046875, 'distinct': 1.0}
+step 100: V +0.342 (sd 0.058) accepted 0.75 8s
+step 200: V +0.357 (sd 0.051) accepted 0.74 17s
+step 300: V +0.358 (sd 0.051) accepted 0.74 25s
+step 400: V +0.355 (sd 0.052) accepted 0.74 34s
+step 500: V +0.356 (sd 0.051) accepted 0.74 43s
+step 600: V +0.356 (sd 0.050) accepted 0.74 52s
+{'square_entropy': 2.209541082382202, 'flag_back_row': 0.93603515625, 'flag_corner': 0.10009765625, 'flag_sealed_by_bombs': 0.0087890625, 'scouts_front_row': 2.26806640625, 'bombs_front_row': 1.29833984375, 'distinct': 1.0}
+same network, this bank vs the default bank: 1135/858/7 score 56.9% (2000 games)

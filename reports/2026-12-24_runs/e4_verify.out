@@ -1,0 +1,20 @@
+[verify] A=../runs/e4_lam/net_final.pt
+[verify] B=../runs/e3_lr1/net_final.pt
+[verify] seeds [795701, 215477], 2000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 795701: 1009/901/90 score 52.70%  (62s)
+[verify] sampled_raw  seed 215477: 1006/913/81 score 52.33%  (122s)
+[verify] greedy_raw   seed 795701: 933/825/242 score 52.70%  (184s)
+[verify] greedy_raw   seed 215477: 963/824/213 score 53.47%  (245s)
+sampled_raw  seeds 52.70 / 52.33  pooled 52.51% (+-1.51, z +3.25, Holm p 0.00114)  <- PRIMARY
+greedy_raw   seeds 52.70 / 53.47  pooled 53.09% (+-1.46, z +4.16, Holm p 6.44e-05)
+verdict (sampled_raw): A stronger (z +3.25); web-model rule >= 53% every seed: False
+[verify] A=../runs/e4_pool/net_final.pt
+[verify] B=../runs/e3_lr1/net_final.pt
+[verify] seeds [692241, 992384], 2000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 692241: 858/1054/88 score 45.10%  (63s)
+[verify] sampled_raw  seed 992384: 865/1055/80 score 45.25%  (124s)
+[verify] greedy_raw   seed 692241: 804/985/211 score 45.48%  (189s)
+[verify] greedy_raw   seed 992384: 771/1011/218 score 44.00%  (252s)
+sampled_raw  seeds 45.10 / 45.25  pooled 45.17% (+-1.51, z -6.27, Holm p 3.7e-10)  <- PRIMARY
+greedy_raw   seeds 45.48 / 44.00  pooled 44.74% (+-1.45, z -7.09, Holm p 2.7e-12)
+verdict (sampled_raw): B stronger (z -6.27); web-model rule >= 53% every seed: False

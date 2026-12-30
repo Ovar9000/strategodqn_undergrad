@@ -273,6 +273,7 @@ h1 { font-size: 22px; margin: 0; letter-spacing: .3px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); }
 .card h2 { font-size: 14px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+[hidden] { display: none !important; }
 button.btn, label.btn {
   font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
   padding: 7px 12px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
@@ -438,6 +439,15 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
           <select id="styleSel">
             <option value="varied">Varied (samples its policy)</option>
             <option value="best">Always its top move</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:10px" id="thinkRow" hidden>
+          <label for="thinkSel" class="toggle">Bot thinking</label>
+          <select id="thinkSel">
+            <option value="none">Instant (network only)</option>
+            <option value="quick" selected>Quick search</option>
+            <option value="strong">Strong search</option>
+            <option value="max">Deepest search</option>
           </select>
         </div>
         <div class="row" style="margin-top:10px">
@@ -849,6 +859,35 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
       obs[mp[1] * 100 + a[0] * N + a[1]] = 1; obs[(mp[1] + 1) * 100 + b[0] * N + b[1]] = 1;
     });
   };
+  // `player`'s own view in its canonical frame, as vec/serve.py reads it: hidden enemy pieces are only
+  // marked hidden (13); `pool` is the public count of each rank still hidden.
+  Game.prototype.playerView = function (player) {
+    var z = function () { return new Array(100).fill(0); }, view = this.vis[player], enemyView = this.vis[-player], self = this;
+    var out = { own: z(), opp: z(), own_rev: z(), own_mov: z(), own_long: z(), opp_mov: z(), opp_long: z(),
+                pool: new Array(12).fill(0), clock: [this.turn, this.plies] };
+    for (var i = 0; i < 100; i++) {
+      var cc = canon(Math.floor(i / N), i % N, player), j = cc[0] * N + cc[1], v = view[i];
+      if (v === EMPTY || v === LAKE) continue;
+      if (v !== HIDDEN && v * player > 0) {
+        out.own[j] = v * player; out.own_mov[j] = this.moved[i]; out.own_long[j] = this.longMoved[i];
+        out.own_rev[j] = enemyView[i] === this.actual[i] ? 1 : 0;
+      } else {
+        out.opp[j] = v === HIDDEN ? 13 : -v * player; out.opp_mov[j] = this.moved[i]; out.opp_long[j] = this.longMoved[i];
+        if (v === HIDDEN) out.pool[Math.abs(this.actual[i]) - 1] += 1;
+      }
+    }
+    function pair(m, who) {
+      if (!m) return [100, 100];
+      var a = canon(m[0][0], m[0][1], who), b = canon(m[1][0], m[1][1], who);
+      return [a[0] * N + a[1], b[0] * N + b[1]];
+    }
+    out.last = pair(this.lastMove, player).concat(pair(this.prevMove, player));
+    [['own_hist', player], ['opp_hist', -player]].forEach(function (h) {   // newest first, in that side's own frame
+      var r = self.repMoves[h[1]] || [];
+      out[h[0]] = pair(r[r.length - 1], h[1]).concat(pair(r[r.length - 2], h[1]));
+    });
+    return out;
+  };
   Game.prototype.clone = function () {
     var g = new Game({ maxTurns: this.maxTurns, noBattleLimit: this.noBattleLimit });
     g.actual = this.actual.slice();
@@ -1054,6 +1093,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
   var E = window.StrategoEngine, R = window.StrategoReplayExport, N = 10, ME = 1, BOT = -1;
   var game = null, phase = 'setup', mySetup = null, botSetup = null, selected = null, swapFirst = null;
   var session = null, inputPlanes = E.OBS_PLANES, modelName = null, botBusy = false;
+  var server = null, setupPool = null;      // the local search server's info; learned setups for the bot
   var replayRec = null, pendingBotMeta = null, pendingAnim = null;
   var captured = { 1: [], '-1': [] };
   var $ = function (id) { return document.getElementById(id); };
@@ -1136,9 +1176,9 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
 
   function newSetup() {
     mySetup = E.heuristicSetup(ME);
-    botSetup = Math.random() < 0.3 ? E.heuristicSetup(BOT) : E.structuredSetup(BOT);
+    botSetup = learnedSetup(BOT) || (Math.random() < 0.3 ? E.heuristicSetup(BOT) : E.structuredSetup(BOT));
     game = new E.Game().reset(mySetup, botSetup, 1);
-    phase = 'setup'; selected = null; swapFirst = null;
+    phase = 'setup'; selected = null; swapFirst = null; botBusy = false;   // a move still being computed is dropped
     replayRec = null; pendingBotMeta = null; pendingAnim = null;
     captured = { 1: [], '-1': [] };
     $('log').innerHTML = '';
@@ -1149,6 +1189,36 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     render();
   }
 
+  // setups.json: arrangements the trained network rates highly (vec/setup_pool.py); each is 40 ranks,
+  // front row first, in the placing side's own frame
+  function learnedSetup(player) {
+    if (!setupPool || !setupPool.length) return null;
+    var s = setupPool[Math.floor(Math.random() * setupPool.length)];
+    return s.map(function (rank, i) {
+      var r = 6 + Math.floor(i / N), c = i % N;
+      return [rank, player === 1 ? [r, c] : [N - 1 - r, N - 1 - c]];
+    });
+  }
+
+  // Who chooses the bot's moves now, for the saved game: its name and sampling temperature.
+  function searching() { return server && $('thinkSel').value !== 'none'; }
+  function botIdentity() {
+    var best = $('styleSel').value === 'best';
+    if (searching()) return { name: server.name + ' + search (' + $('thinkSel').value + ')', temp: best ? 0.0 : 1.0 };
+    if (session) return { name: modelName || 'onnx', temp: best ? 0.0 : 0.5 };
+    return { name: 'heuristic', temp: null };
+  }
+  // The settings can change during a game, so the saved game names every bot that really moved.
+  function creditBot(by) {
+    if (!by) return;
+    var rec = replayRec;
+    rec.movedBy = rec.movedBy || [];
+    if (!rec.movedBy.some(function (b) { return b.name === by.name && b.temp === by.temp; })) rec.movedBy.push(by);
+    rec.model = rec.blue = rec.movedBy.map(function (b) { return b.name; })
+      .filter(function (n, i, all) { return all.indexOf(n) === i; }).join(' / ');
+    rec.temperature = rec.movedBy.every(function (b) { return b.temp === by.temp; }) ? by.temp : null;
+  }
+
   function startGame() {
     var first = $('firstSel').value;
     var starter = first === 'me' ? ME : first === 'bot' ? BOT : (Math.random() < 0.5 ? ME : BOT);
@@ -1156,9 +1226,8 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     for (var i = 0; i < 100; i++) { var v = game.actual[i]; if (v > 0) mine.push([v, [Math.floor(i / N), i % N]]); }
     mySetup = mine;
     game = new E.Game().reset(mySetup, botSetup, starter);
-    var bName = session ? (modelName || 'onnx') : 'heuristic';
-    var temp = !session ? null : ($('styleSel').value === 'best' ? 0.0 : 0.5);
-    replayRec = R.createRecorder(game, { model: bName, red: 'human', blue: bName, netSide: BOT, temperature: temp });
+    var by = botIdentity();
+    replayRec = R.createRecorder(game, { model: by.name, red: 'human', blue: by.name, netSide: BOT, temperature: by.temp });
     pendingBotMeta = null; pendingAnim = null;
     phase = 'play'; selected = null;
     $('startBtn').disabled = true; $('shuffleBtn').disabled = true; $('downloadBtn').disabled = false;
@@ -1199,6 +1268,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     if (replayRec && pre) {
       var bmeta = who === BOT ? pendingBotMeta : null;
       pendingBotMeta = null;
+      if (who === BOT && bmeta) creditBot(bmeta.by);
       R.recordPly(replayRec, pre, info, bmeta);
     }
     selected = null;
@@ -1243,24 +1313,54 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     if (game.current === BOT) {
       setMsg('Bot is thinking…');
       botBusy = true;
-      setTimeout(function () { botMove().then(function (m) { botBusy = false; play(m); }); }, 250);
+      var g = game;                                    // "New game" replaces it: then the answer is dropped
+      setTimeout(function () { botMove(g).then(function (m) { if (game !== g) return; botBusy = false; play(m); }); }, 250);
     } else {
       setMsg('Your move.');
     }
   }
 
-  async function botMove() {
+  // The local search server (vec/serve.py): it gets the bot's own view only.
+  var THINK_LIMIT = { quick: 60000, strong: 180000, max: 600000 };      // ms; then the browser network answers
+  async function searchMove(g, moves) {
+    var by = botIdentity();
+    var res = await fetch('api/move', { method: 'POST', signal: AbortSignal.timeout(THINK_LIMIT[$('thinkSel').value]), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      view: game.playerView(BOT), level: $('thinkSel').value, varied: $('styleSel').value === 'varied', safe: $('safeFilter').checked }) });
+    var out = await res.json();
+    if (game !== g) return null;
+    if (!res.ok) throw new Error(out.error || res.status);
+    var find = function (a) { return moves.filter(function (m) { return E.encodeMove(m, BOT) === a; })[0]; };
+    var pick = find(out.action);
+    if (!pick) throw new Error('illegal move from the server');
+    var list = out.moves.map(function (m) { return { move: find(m.action), p: m.prob, q: m.q }; }).filter(function (m) { return m.move; });
+    var chosen = list.filter(function (m) { return m.move === pick; })[0];
+    pendingBotMeta = {
+      by: by, top5: list.slice(0, 5).map(function (m) { return { move: [m.move[0][0] * N + m.move[0][1], m.move[1][0] * N + m.move[1][1]], prob: Math.round(m.p * 10000) / 10000 }; }),
+      playedProb: chosen ? Math.round(chosen.p * 10000) / 10000 : null, value: Math.round(out.value * 10000) / 10000 };
+    var shown = list.slice(0, 6);
+    if (chosen && shown.indexOf(chosen) < 0) shown.push(chosen);
+    showChoice(shown, pick, game.observation(BOT, E.EXT_PLANES));
+    return pick;
+  }
+
+  async function botMove(g) {
+    if (game !== g) return null;
     var moves = game.legalMoves(BOT);
     if (!moves.length) return null;
+    if (searching()) {
+      try { return await searchMove(g, moves); }
+      catch (e) { if (game !== g) return null; log('Search server error, using the network in the browser: ' + e.message); server = null; $('thinkRow').hidden = true; updateModelInfo(); }
+    }
     if (!session) {
       var m = E.heuristicMove(game, BOT);
-      pendingBotMeta = { top5: null, playedProb: null, value: null };
+      pendingBotMeta = { by: botIdentity(), top5: null, playedProb: null, value: null };
       showChoice([{ move: m, q: null }], m);
       return m;
     }
     try {
-      var obs = game.observation(BOT, inputPlanes);
+      var by = botIdentity(), obs = game.observation(BOT, inputPlanes);
       var out = await session.run({ obs: new ort.Tensor('float32', obs, [1, inputPlanes, N, N]) });
+      if (game !== g) return null;
       var q = out[session.outputNames[0]].data;
       var valOut = (out.value && out.value.data && out.value.data.length)
         ? Math.round(Number(out.value.data[0]) * 10000) / 10000 : null;
@@ -1280,7 +1380,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
           for (var k = 0; k < scored.length; k++) { x -= w[k]; if (x < 0) { pick = scored[k]; break; } }
         }
         pendingBotMeta = {
-          top5: scored.slice(0, 5).map(function (s) {
+          by: by, top5: scored.slice(0, 5).map(function (s) {
             return { move: [s.move[0][0] * N + s.move[0][1], s.move[1][0] * N + s.move[1][1]], prob: Math.round(s.p * 10000) / 10000 };
           }),
           playedProb: Math.round(pick.p * 10000) / 10000,
@@ -1290,7 +1390,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
         var qTop = scored[0].q, qSum = 0;
         scored.forEach(function (s) { s._qp = Math.exp(s.q - qTop); qSum += s._qp; });
         pendingBotMeta = {
-          top5: scored.slice(0, 5).map(function (s) {
+          by: by, top5: scored.slice(0, 5).map(function (s) {
             return { move: [s.move[0][0] * N + s.move[0][1], s.move[1][0] * N + s.move[1][1]], prob: Math.round((s._qp / qSum) * 10000) / 10000 };
           }),
           playedProb: Math.round((pick._qp / qSum) * 10000) / 10000,
@@ -1302,9 +1402,10 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
       showChoice(shown, pick.move, obs);
       return pick.move;
     } catch (e) {
+      if (game !== g) return null;
       log('Model error, falling back to the heuristic: ' + e.message);
       session = null; updateModelInfo();
-      pendingBotMeta = { top5: null, playedProb: null, value: null };
+      pendingBotMeta = { by: { name: 'heuristic', temp: null }, top5: null, playedProb: null, value: null };
       return E.heuristicMove(game, BOT);
     }
   }
@@ -1441,7 +1542,8 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
   }
 
   function updateModelInfo() {
-    $('botName').textContent = session ? 'Network: ' + modelName : 'Heuristic (no model loaded)';
+    $('botName').textContent = searching() ? 'Search on this computer: ' + server.name + ' (' + server.device + ')'
+      : session ? 'Network: ' + modelName : 'Heuristic (no model loaded)';
     var policy = session && session.outputNames[0] === 'policy';
     $('botInputs').textContent = !session ? '–' : policy
       ? inputPlanes + ' planes (' + E.OBS_PLANES + ' observation + ' + (inputPlanes - E.OBS_PLANES) + ' public information) → 3600 move probabilities'
@@ -1464,7 +1566,6 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
         }
       }
       session = s; inputPlanes = planes; modelName = name;
-      if (replayRec) { replayRec.model = name; replayRec.blue = name; }
       updateModelInfo();
       log('Loaded model ' + name + '.');
     } catch (e) {
@@ -1502,6 +1603,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
   $('newBtn').addEventListener('click', newSetup);
   $('downloadBtn').addEventListener('click', downloadGame);
   $('peek').addEventListener('change', render);
+  $('thinkSel').addEventListener('change', updateModelInfo);
 
   newSetup();
   updateModelInfo();
@@ -1510,6 +1612,21 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(function (buf) { return loadModel(new Uint8Array(buf), url.split('/').pop()); })
       .catch(function () { /* no model next to the page: the heuristic bot plays */ });
+  }
+  if (location.protocol.indexOf('http') === 0) {
+    var getJson = function (u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); };
+    getJson('setups.json').then(function (list) {
+      setupPool = list.filter(function (x) { return Array.isArray(x) && x.length === 40; });
+      if (phase === 'setup' && setupPool.length) {       // the first deal happened before the file arrived
+        var mine = [];
+        for (var i = 0; i < 100; i++) { var v = game.actual[i]; if (v > 0) mine.push([v, [Math.floor(i / N), i % N]]); }
+        botSetup = learnedSetup(BOT);
+        game = new E.Game().reset(mine, botSetup, 1);
+        render();
+      }
+    }).catch(function () { /* no learned setups: the scripted ones are used */ });
+    getJson('api/info').then(function (info) { server = info; $('thinkRow').hidden = false; updateModelInfo(); })
+      .catch(function () { /* a plain web server: the network runs in the browser */ });
   }
 })();
 </script>

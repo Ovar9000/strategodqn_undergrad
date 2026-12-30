@@ -3,6 +3,11 @@ Reviewer check of a "net A is stronger than net B" claim, on seeds the claimant 
 
     python -m vec.verify A.pt B.pt [--games 1000] [--seeds 41 42] [--primary sampled_raw]
                          [--modes sampled_raw greedy_raw sampled_safe greedy_safe] [--out res.json]
+                         [--setups-a pool.pt] [--setups-b pool.pt]
+
+A player that chooses its own setups is judged with them (--setups-a, a pool saved by vec.damped or
+vec.setup_pool); a side without a pool is dealt from the default bank. B can also be `expert` or
+`styles.json#1`, a scripted player.
 
 By default it draws two fresh setup-bank seeds from the OS (printed and saved, so the run can be
 repeated) instead of the seeds 7 and 8 that every earlier report used. For each mode it plays
@@ -22,7 +27,7 @@ import math
 import os
 import secrets
 import time
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 MODES = {  # name -> (temperature, safety filter on both sides)
     'sampled_raw': (1.0, False), 'greedy_raw': (0.0, False),
@@ -101,14 +106,31 @@ def fresh_seeds(k: int, avoid: Sequence[int] = USED_SEEDS) -> List[int]:
     return out
 
 
+def make_player(spec: str, device):
+    """(temperature, safe) -> policy, for a network file, `expert` or `styles.json#index`."""
+    from vec.expert import Style, VecExpert
+    from vec.net import NetPolicy, load
+    if spec == 'expert':
+        return lambda temp, safe: VecExpert()
+    if '.json#' in spec:
+        path, i = spec.rsplit('#', 1)
+        with open(path) as f:
+            style = Style(**json.load(f)[int(i)])
+        return lambda temp, safe: VecExpert(style=style)
+    net = load(spec, device).eval()
+    return lambda temp, safe: NetPolicy(net, temperature=temp, safe=safe)
+
+
 def play(a_path: str, b_path: str, modes: Sequence[str], seeds: Sequence[int], games: int,
-         bank_size: int, device) -> Dict[str, List[Dict[str, int]]]:
+         bank_size: int, device, setups_a: Optional[str] = None,
+         setups_b: Optional[str] = None) -> Dict[str, List[Dict[str, int]]]:
     import torch
     from vec.ladder import play_match_balanced
-    from vec.net import NetPolicy, load
     from vec.setups import diverse_setup_bank
 
-    na, nb = load(a_path, device).eval(), load(b_path, device).eval()
+    pa, pb = make_player(a_path, device), make_player(b_path, device)
+    own = [None if p is None else torch.load(p, map_location=device, weights_only=True).long()
+           for p in (setups_a, setups_b)]
     raw: Dict[str, List[Dict[str, int]]] = {}
     t0 = time.time()
     for mode in modes:
@@ -117,8 +139,8 @@ def play(a_path: str, b_path: str, modes: Sequence[str], seeds: Sequence[int], g
         for seed in seeds:
             torch.manual_seed(seed * 7919 + (10 if temp > 0 else 0) + (1 if safe else 0))
             bank = diverse_setup_bank(bank_size, seed=seed).to(device)
-            r = play_match_balanced(NetPolicy(na, temperature=temp, safe=safe),
-                                    NetPolicy(nb, temperature=temp, safe=safe), games, bank, device)
+            r = play_match_balanced(pa(temp, safe), pb(temp, safe), games, bank if own[0] is None else own[0], device,
+                                    bank_b=bank if own[1] is None else own[1])
             raw[mode].append({'seed': seed, 'wins': int(r['wins']), 'losses': int(r['losses']),
                               'draws': int(r['draws'])})
             print(f'[verify] {mode:12s} seed {seed}: {r["wins"]}/{r["losses"]}/{r["draws"]} '
@@ -149,6 +171,8 @@ def main(argv=None):
     ap.add_argument('--modes', nargs='+', default=list(MODES), choices=list(MODES))
     ap.add_argument('--primary', default='sampled_raw', choices=list(MODES))
     ap.add_argument('--bank-size', type=int, default=20000)
+    ap.add_argument('--setups-a', default=None, help="A's own setup pool (default: the default bank)")
+    ap.add_argument('--setups-b', default=None, help="B's own setup pool (default: the default bank)")
     ap.add_argument('--out', default=None)
     ap.add_argument('--device', default=None)
     args = ap.parse_args(argv)
@@ -160,11 +184,12 @@ def main(argv=None):
     if set(seeds) & set(USED_SEEDS):
         print(f'[verify] note: seeds {sorted(set(seeds) & set(USED_SEEDS))} were used by earlier reports')
     dev = torch.device(args.device or ('cuda' if torch.cuda.is_available() else 'cpu'))
-    print(f'[verify] A={args.a}\n[verify] B={args.b}\n[verify] seeds {seeds}, {args.games} games/seed, '
+    print(f'[verify] A={args.a} (setups: {args.setups_a or "default bank"})\n'
+          f'[verify] B={args.b} (setups: {args.setups_b or "default bank"})\n[verify] seeds {seeds}, {args.games} games/seed, '
           f'primary {args.primary}', flush=True)
-    raw = play(args.a, args.b, modes, seeds, args.games, args.bank_size, dev)
+    raw = play(args.a, args.b, modes, seeds, args.games, args.bank_size, dev, args.setups_a, args.setups_b)
     res = summarize(raw, args.primary)
-    res.update({'a': args.a, 'b': args.b, 'seeds': seeds, 'games_per_seed': args.games, 'raw': raw})
+    res.update({'a': args.a, 'b': args.b, 'setups_a': args.setups_a, 'setups_b': args.setups_b, 'seeds': seeds, 'games_per_seed': args.games, 'raw': raw})
     print(report(res), flush=True)
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

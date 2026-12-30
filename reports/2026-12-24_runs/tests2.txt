@@ -1,0 +1,2 @@
+[search] ../runs/ppo_5/net_final.pt +search SearchConfig(rollouts=200, depth=10, candidates=10, min_prob=0.003, eta=0.02, alpha=0.002, gamma=0.998, draw=-0.5, swaps=60, belief_temp=1.0, max_rows=6144) vs ../runs/ppo_5_10x128/net_final.pt: 145/54/1 score 72.8% +- 3.1 (z +7.25), 1395s
+[search] ../runs/ppo_5_10x128/net_final.pt +search SearchConfig(rollouts=200, depth=10, candidates=10, min_prob=0.003, eta=0.02, alpha=0.002, gamma=0.998, draw=-0.5, swaps=60, belief_temp=1.0, max_rows=6144) vs itself: 146/51/3 score 73.8% +- 3.1 (z +7.71), 1943s

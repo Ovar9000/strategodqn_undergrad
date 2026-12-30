@@ -1,6 +1,8 @@
 // Replays games recorded from the Python environment in the browser engine of play.html and
 // checks legal moves, action indices, observation planes and results ply by ply.
-//     node web/test_engine.js <games.json>
+//     node web/test_engine.js <games.json> [views.json]
+// With a second path it also writes the view of the side to move at every ply (Game.playerView), which
+// the Python test feeds to the search server's reader.
 // Run by test/test_web_engine.py.
 'use strict';
 const fs = require('fs');
@@ -26,6 +28,7 @@ function digest(obs) {
 }
 
 let plies = 0;
+const views = [];
 games.forEach((g, gi) => {
   const game = new E.Game({ maxTurns: g.max_turns, noBattleLimit: g.no_battle }).reset(g.p1, g.p2, g.start);
   g.plies.forEach((p, pi) => {
@@ -51,10 +54,12 @@ games.forEach((g, gi) => {
       const base = game.observation(p.player);
       for (let i = 0; i < 41 * 100; i++) if (ext[i] !== base[i]) fail(`${where}: the first 41 planes change with 59`);
     }
+    views.push(game.playerView(p.player));
     game.step(p.move);
     plies++;
   });
   if (!game.over) fail(`game ${gi}: not over after the recorded plies`);
   if (game.winner !== g.winner || game.winType !== g.win_type) fail(`game ${gi}: result ${game.winner}/${game.winType} != ${g.winner}/${g.win_type}`);
 });
+if (process.argv[3]) fs.writeFileSync(process.argv[3], JSON.stringify(views));
 console.log(`ok ${games.length} games, ${plies} plies`);

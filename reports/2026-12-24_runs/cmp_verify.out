@@ -1,0 +1,24 @@
+[verify] A=../runs/cmp_damped/net_final.pt
+[verify] B=../runs/cmp_ppo/net_final.pt
+[verify] seeds [777658, 297836], 1000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 777658: 531/460/9 score 53.55%  (47s)
+[verify] sampled_raw  seed 297836: 507/470/23 score 51.85%  (92s)
+[verify] greedy_raw   seed 777658: 475/467/58 score 50.40%  (136s)
+[verify] greedy_raw   seed 297836: 452/482/66 score 48.50%  (181s)
+sampled_raw  seeds 53.55 / 51.85  pooled 52.70% (+-2.17, z +2.44, Holm p 0.0295)  <- PRIMARY
+greedy_raw   seeds 50.40 / 48.50  pooled 49.45% (+-2.12, z -0.51, Holm p 0.611)
+verdict (sampled_raw): A stronger (z +2.44); web-model rule >= 53% every seed: False
+[verify] A=../runs/cmp_damped/net_final.pt
+[verify] B=../runs/ppo_5_10x128/net_final.pt
+[verify] seeds [123518, 121420], 1000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 123518: 531/453/16 score 53.90%  (44s)
+[verify] sampled_raw  seed 121420: 542/439/19 score 55.15%  (87s)
+sampled_raw  seeds 53.90 / 55.15  pooled 54.52% (+-2.16, z +4.10, Holm p 4.13e-05)  <- PRIMARY
+verdict (sampled_raw): A stronger (z +4.10); web-model rule >= 53% every seed: True
+[verify] A=../runs/cmp_ppo/net_final.pt
+[verify] B=../runs/ppo_5_10x128/net_final.pt
+[verify] seeds [291899, 661104], 1000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 291899: 538/449/13 score 54.45%  (40s)
+[verify] sampled_raw  seed 661104: 546/445/9 score 55.05%  (80s)
+sampled_raw  seeds 54.45 / 55.05  pooled 54.75% (+-2.17, z +4.29, Holm p 1.77e-05)  <- PRIMARY
+verdict (sampled_raw): A stronger (z +4.29); web-model rule >= 53% every seed: True
