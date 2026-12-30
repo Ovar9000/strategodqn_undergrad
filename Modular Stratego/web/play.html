@@ -452,6 +452,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
         </div>
         <div class="row" style="margin-top:10px">
           <label class="toggle"><input type="checkbox" id="safeFilter" checked> Safety filter (no sure-loss blunders)</label>
+          <label class="toggle"><input type="checkbox" id="mirrorAvg"> Also look at the board in a mirror (a little stronger, slower)</label>
           <label class="toggle"><input type="checkbox" id="peek"> Show the bot's pieces</label>
         </div>
       </div>
@@ -948,7 +949,24 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     return safe.length ? safe : moves;
   }
 
-  root.StrategoEngine = { Game: Game, P: P, NAMES: NAMES, LABELS: LABELS, LAKE: LAKE, HIDDEN: HIDDEN, EMPTY: EMPTY,
+  // Left-right mirror of an observation and of an action (vec/symmetry.py). The planes about the left and the
+  // right neighbour (34/35 chance to win, 38/39 chance to lose) change places.
+  var MIRROR_PLANE = { 34: 35, 35: 34, 38: 39, 39: 38 };
+  function mirrorObs(obs) {
+    var out = new Float32Array(obs.length), planes = obs.length / (N * N);
+    for (var p = 0; p < planes; p++) {
+      var q = MIRROR_PLANE[p] || p;
+      for (var i = 0; i < N * N; i++) out[p * 100 + i] = obs[q * 100 + i - (i % N) + N - 1 - (i % N)];
+    }
+    return out;
+  }
+  function mirrorAction(a) {
+    var sq = Math.floor(a / 36), rest = a % 36, dir = Math.floor(rest / 9);
+    return (sq - (sq % N) + N - 1 - (sq % N)) * 36 + (dir === 2 ? 3 : dir === 3 ? 2 : dir) * 9 + rest % 9;
+  }
+
+  root.StrategoEngine = { mirrorObs: mirrorObs, mirrorAction: mirrorAction,
+                          Game: Game, P: P, NAMES: NAMES, LABELS: LABELS, LAKE: LAKE, HIDDEN: HIDDEN, EMPTY: EMPTY,
                           NUM_ACTIONS: NUM_ACTIONS, OBS_PLANES: OBS_PLANES, EXT_PLANES: EXT_PLANES, battle: battle,
                           isUnsafeAttack: isUnsafeAttack, filterSafeMoves: filterSafeMoves, heuristicSetup: heuristicSetup,
                           structuredSetup: structuredSetup,
@@ -1211,7 +1229,7 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
   function botIdentity() {
     var best = $('styleSel').value === 'best';
     if (searching()) return { name: server.name + ' + search (' + $('thinkSel').value + ')', temp: best ? 0.0 : 1.0 };
-    if (session) return { name: modelName || 'onnx', temp: best ? 0.0 : 0.5 };
+    if (session) return { name: (modelName || 'onnx') + ($('mirrorAvg').checked && canMirror() ? ' + mirror' : ''), temp: best ? 0.0 : 0.5 };
     return { name: 'heuristic', temp: null };
   }
   // The settings can change during a game, so the saved game names every bot that really moved.
@@ -1365,11 +1383,17 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
     }
     try {
       var by = botIdentity(), obs = game.observation(BOT, inputPlanes);
-      var out = await session.run({ obs: new ort.Tensor('float32', obs, [1, inputPlanes, N, N]) });
+      var both = $('mirrorAvg').checked && canMirror();
+      var out = await session.run({ obs: both ? withMirror(obs) : new ort.Tensor('float32', obs, [1, inputPlanes, N, N]) });
       if (game !== g) return null;
-      var q = out[session.outputNames[0]].data;
-      var valOut = (out.value && out.value.data && out.value.data.length)
-        ? Math.round(Number(out.value.data[0]) * 10000) / 10000 : null;
+      var q = out[session.outputNames[0]].data, vals = out.value && out.value.data;
+      if (both) {                                          // the mean of the two answers (vec/symmetry.py)
+        var raw = q;
+        q = new Float32Array(E.NUM_ACTIONS);
+        for (var a = 0; a < q.length; a++) q[a] = (raw[a] + raw[E.NUM_ACTIONS + E.mirrorAction(a)]) / 2;
+      }
+      var valOut = vals && vals.length
+        ? Math.round((both ? (Number(vals[0]) + Number(vals[1])) / 2 : Number(vals[0])) * 10000) / 10000 : null;
       var candMoves = ($('safeFilter') && $('safeFilter').checked) ? E.filterSafeMoves(game, BOT, moves) : moves;
       var scored = candMoves.map(function (m) { return { move: m, q: q[E.encodeMove(m, BOT)] }; });
       scored.sort(function (a, b) { return b.q - a.q; });
@@ -1556,6 +1580,14 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
       : inputPlanes + ' planes (' + E.OBS_PLANES + ' observation' + (inputPlanes > E.OBS_PLANES ? ' + ' + (inputPlanes - E.OBS_PLANES) + ' AAREN, zero' : '') + ') → 3600 Q-values';
   }
 
+  // The mirror average needs a policy network on the full observation
+  function canMirror() { return !!session && session.outputNames[0] === 'policy' && inputPlanes === E.EXT_PLANES; }
+  function withMirror(obs) {
+    var two = new Float32Array(2 * obs.length);
+    two.set(obs); two.set(E.mirrorObs(obs), obs.length);
+    return new ort.Tensor('float32', two, [2, inputPlanes, N, N]);
+  }
+
   async function loadModel(bytes, name) {
     if (!window.ort) { log('onnxruntime-web did not load (offline?); the heuristic bot plays.'); return; }
     try {
@@ -1572,6 +1604,17 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
         }
       }
       session = s; inputPlanes = planes; modelName = name;
+      $('mirrorAvg').disabled = !canMirror();
+      $('mirrorAvg').checked = false;
+      if (canMirror()) {                                   // on by default only where it does not slow the game down
+        var blank = withMirror(new Float32Array(planes * 100));
+        await s.run({ obs: blank });
+        var t0 = performance.now();
+        await s.run({ obs: blank });
+        var ms = performance.now() - t0;
+        $('mirrorAvg').checked = ms <= 150;
+        log('Mirror look: ' + Math.round(ms) + ' ms a move, ' + (ms <= 150 ? 'on.' : 'off (it can be switched on).'));
+      }
       updateModelInfo();
       log('Loaded model ' + name + '.');
     } catch (e) {

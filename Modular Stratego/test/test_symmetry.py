@@ -1,4 +1,9 @@
 """Mirror averaging (vec/symmetry.py): the reflection must be the exact symmetry of both games."""
+import json
+import os
+import shutil
+import subprocess
+
 import pytest
 import torch
 
@@ -85,3 +90,23 @@ def test_it_plugs_into_the_players():
     for p in (NetPolicy(Mirrored(net), 0.0), SearchPolicy(Mirrored(net), SearchConfig(rollouts=16, depth=2), rollout_net=net)):
         a = p.act(e)
         assert e.legal[torch.arange(4), a].all()
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node not available')
+def test_the_browser_mirrors_like_python(tmp_path):
+    e = positions('stratego', 3)
+    m, (obs, _) = Mirrored(small_net('stratego')), e.observe()
+    (tmp_path / 'in.json').write_text(json.dumps({'obs': obs.flatten(1).tolist(), 'mirrored': m.reflect(obs).flatten(1).tolist(),
+                                                  'actions': m.actions.tolist()}))
+    (tmp_path / 'check.js').write_text("""
+const fs = require('fs'), vm = require('vm');
+const src = /<script id="engine">([\\s\\S]*?)<\\/script>/.exec(fs.readFileSync(process.argv[2], 'utf8'))[1];
+const ctx = { globalThis: {} }; vm.createContext(ctx); vm.runInContext(src, ctx);
+const E = ctx.globalThis.StrategoEngine, d = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+d.obs.forEach((o, k) => E.mirrorObs(Float32Array.from(o)).forEach((x, i) => { if (Math.abs(x - d.mirrored[k][i]) > 1e-6) throw new Error('plane ' + i / 100); }));
+d.actions.forEach((b, a) => { if (E.mirrorAction(a) !== b) throw new Error('action ' + a); });
+console.log('same');
+""")
+    page = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'play.html')
+    r = subprocess.run(['node', str(tmp_path / 'check.js'), page, str(tmp_path / 'in.json')], capture_output=True, text=True)
+    assert r.returncode == 0 and 'same' in r.stdout, r.stderr

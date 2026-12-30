@@ -1,2 +1,19 @@
 mean entropy: plain 0.479, mirror average 0.483 -> T* = 1.007; TV(plain, average) 0.158
 mirror_sampled     seed 303974: (969, 946, 85) 50.58% +-2.14 z 0.53 (92s)
+mirror_sampled     seed 906312: (1018, 881, 101) 53.42% +-2.13 z 3.15 (83s)
+mirror_sampled     pooled 52.00% +-1.51 z 2.59
+plain_at_T*        seed 303974: (947, 959, 94) 49.70% +-2.14 z -0.27 (64s)
+plain_at_T*        seed 906312: (965, 967, 68) 49.95% +-2.15 z -0.05 (63s)
+plain_at_T*        pooled 49.83% +-1.52 z -0.23
+probmean_sampled   seed 303974: (994, 949, 57) 51.12% +-2.16 z 1.02 (83s)
+probmean_sampled   seed 906312: (977, 947, 76) 50.75% +-2.15 z 0.68 (83s)
+probmean_sampled   pooled 50.94% +-1.52 z 1.21
+mirror_vs_T*       seed 303974: (1048, 863, 89) 54.62% +-2.13 z 4.25 (84s)
+mirror_vs_T*       seed 906312: (1018, 887, 95) 53.27% +-2.13 z 3.01 (85s)
+mirror_vs_T*       pooled 53.95% +-1.51 z 5.13
+mirror_greedy      seed 303974: (970, 834, 196) 53.40% +-2.08 z 3.21 (89s)
+mirror_greedy      seed 906312: (971, 796, 233) 54.37% +-2.05 z 4.18 (90s)
+mirror_greedy      pooled 53.89% +-1.46 z 5.22
+mirror_own_setups  seed 303974: (1006, 857, 137) 53.73% +-2.11 z 3.46 (106s)
+mirror_own_setups  seed 906312: (1029, 813, 158) 55.40% +-2.09 z 5.06 (106s)
+mirror_own_setups  pooled 54.56% +-1.48 z 6.02
