@@ -107,9 +107,10 @@ def fresh_seeds(k: int, avoid: Sequence[int] = USED_SEEDS) -> List[int]:
 
 
 def make_player(spec: str, device):
-    """(temperature, safe) -> policy, for a network file, `expert` or `styles.json#index`."""
+    """(temperature, safe) -> policy, for a network file, `mirror:` + a network file, `expert` or `styles.json#index`."""
     from vec.expert import Style, VecExpert
-    from vec.net import NetPolicy, load
+    from vec.net import NetPolicy
+    from vec.symmetry import load_player
     if spec == 'expert':
         return lambda temp, safe: VecExpert()
     if '.json#' in spec:
@@ -117,7 +118,7 @@ def make_player(spec: str, device):
         with open(path) as f:
             style = Style(**json.load(f)[int(i)])
         return lambda temp, safe: VecExpert(style=style)
-    net = load(spec, device).eval()
+    net = load_player(spec, device)                                    # a file, or mirror:FILE
     return lambda temp, safe: NetPolicy(net, temperature=temp, safe=safe)
 
 
