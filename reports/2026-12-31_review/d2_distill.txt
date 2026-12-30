@@ -1,0 +1,46 @@
+parent: ply 100, 896 positions, TV(policy, mirrored policy) 0.325, same best move 0.67
+distilled: ply 100, 896 positions, TV(policy, mirrored policy) 0.200, same best move 0.80
+[verify] A=../runs/damped_1_sym/net_final.pt (setups: default bank)
+[verify] B=../runs/damped_1/net_final.pt (setups: default bank)
+[verify] seeds [368289, 23211], 2000 games/seed, primary sampled_raw
+[verify] sampled_raw  seed 368289: 967/941/92 score 50.65%  (66s)
+[verify] sampled_raw  seed 23211: 991/924/85 score 51.68%  (130s)
+[verify] greedy_raw   seed 368289: 916/847/237 score 51.73%  (198s)
+[verify] greedy_raw   seed 23211: 919/855/226 score 51.60%  (266s)
+sampled_raw  seeds 50.65 / 51.68  pooled 51.16% (+-1.51, z +1.50, Holm p 0.132)  <- PRIMARY
+greedy_raw   seeds 51.73 / 51.60  pooled 51.66% (+-1.46, z +2.24, Holm p 0.0505)
+verdict (sampled_raw): no clear difference (z +1.50); web-model rule >= 53% every seed: False
+                                      limit     damped_1/net_final  mped_1_sym/net_final      n
+belief_gain_over_counts.nats        >= 0.05            -0.015 MISS           -0.020 MISS   2181
+belief_on_excluded_ranks.mass       <= 0.01             0.002 ok              0.001 ok     2181
+enemy_marshal_value.pair            >= 0.95             1.000 ok              1.000 ok     2157
+flee_the_stronger.pair              >= 0.90             0.910 ok              0.928 ok      221
+miner_on_bomb.pair                  >= 0.90             0.980 ok              0.980 ok      653
+non_miner_on_bomb.mass              <= 0.01             0.002 ok              0.002 ok      822
+own_marshal_value.pair              >= 0.95             0.995 ok              0.996 ok     2158
+refuse_lost_attack.mass             <= 0.01             0.021 MISS            0.018 MISS   1019
+spy_on_marshal.pair                 >= 0.90             1.000 ok              1.000 ok      214
+take_the_certain_flag.top           >= 0.95             0.609 MISS            0.551 MISS  16048
+win_or_lose.pair                    >= 0.95             0.909 MISS            0.912 MISS   1019
+belief_logloss.nats                                          2.152                 2.156   2181
+empty_bluff.mass                                             0.469                 0.474    422
+empty_bluff.top                                              0.472                 0.486    422
+empty_or_real_bluff.mass                                     0.469                 0.474    422
+empty_or_real_bluff.pair                                     0.678                 0.692    422
+empty_or_real_bluff.top                                      0.472                 0.486    422
+enemy_marshal_value.gap                                      0.335                 0.326   2157
+flee_the_stronger.mass                                       0.349                 0.359    221
+free_capture.mass                                            0.225                 0.232     59
+free_capture.top                                             0.271                 0.271     59
+miner_on_bomb.mass                                           0.064                 0.051    653
+miner_on_bomb.top                                            0.063                 0.051    653
+non_miner_on_bomb.top                                        0.001                 0.001    822
+own_marshal_value.gap                                        0.350                 0.346   2158
+refuse_lost_attack.top                                       0.018                 0.014   1019
+spy_on_marshal.mass                                          0.967                 0.945    214
+spy_on_marshal.top                                           0.972                 0.963    214
+take_the_certain_flag.mass                                   0.594                 0.524  16048
+win_or_lose.mass                                             0.094                 0.091   1019
+win_or_lose.top                                              0.089                 0.085   1019
+passed                                                        7/11                  7/11
+D2 DONE 07:38

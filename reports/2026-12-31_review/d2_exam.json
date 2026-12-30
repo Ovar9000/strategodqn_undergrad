@@ -1,0 +1,145 @@
+{
+ "positions": 23983,
+ "seed": 2026,
+ "games_of": "experts",
+ "limits": {
+  "take_the_certain_flag.top": [
+   "min",
+   0.95
+  ],
+  "refuse_lost_attack.mass": [
+   "max",
+   0.01
+  ],
+  "non_miner_on_bomb.mass": [
+   "max",
+   0.01
+  ],
+  "win_or_lose.pair": [
+   "min",
+   0.95
+  ],
+  "spy_on_marshal.pair": [
+   "min",
+   0.9
+  ],
+  "miner_on_bomb.pair": [
+   "min",
+   0.9
+  ],
+  "flee_the_stronger.pair": [
+   "min",
+   0.9
+  ],
+  "own_marshal_value.pair": [
+   "min",
+   0.95
+  ],
+  "enemy_marshal_value.pair": [
+   "min",
+   0.95
+  ],
+  "belief_on_excluded_ranks.mass": [
+   "max",
+   0.01
+  ],
+  "belief_gain_over_counts.nats": [
+   "min",
+   0.05
+  ]
+ },
+ "scores": {
+  "../runs/damped_1/net_final.pt": {
+   "win_or_lose.mass": 0.09423638880252838,
+   "win_or_lose.top": 0.08930324018001556,
+   "win_or_lose.pair": 0.9087340831756592,
+   "win_or_lose.n": 1019,
+   "free_capture.mass": 0.22452357411384583,
+   "free_capture.top": 0.2711864411830902,
+   "free_capture.n": 59,
+   "refuse_lost_attack.mass": 0.02110474742949009,
+   "refuse_lost_attack.top": 0.01766437664628029,
+   "refuse_lost_attack.n": 1019,
+   "flee_the_stronger.pair": 0.9095023274421692,
+   "flee_the_stronger.mass": 0.34901824593544006,
+   "flee_the_stronger.n": 221,
+   "spy_on_marshal.mass": 0.9674029350280762,
+   "spy_on_marshal.top": 0.971962571144104,
+   "spy_on_marshal.pair": 0.9999999403953552,
+   "spy_on_marshal.n": 214,
+   "miner_on_bomb.mass": 0.06436984241008759,
+   "miner_on_bomb.top": 0.06278713792562485,
+   "miner_on_bomb.pair": 0.98009192943573,
+   "miner_on_bomb.n": 653,
+   "non_miner_on_bomb.mass": 0.0017844290705397725,
+   "non_miner_on_bomb.top": 0.0012165450025349855,
+   "non_miner_on_bomb.n": 822,
+   "empty_bluff.mass": 0.46922042965888977,
+   "empty_bluff.top": 0.47156399488449097,
+   "empty_bluff.n": 422,
+   "empty_or_real_bluff.mass": 0.46922042965888977,
+   "empty_or_real_bluff.top": 0.47156399488449097,
+   "empty_or_real_bluff.pair": 0.6777251362800598,
+   "empty_or_real_bluff.n": 422,
+   "take_the_certain_flag.mass": 0.5937187075614929,
+   "take_the_certain_flag.top": 0.608798623085022,
+   "take_the_certain_flag.n": 16048,
+   "own_marshal_value.pair": 0.995366096496582,
+   "own_marshal_value.gap": 0.35002049803733826,
+   "own_marshal_value.n": 2158,
+   "enemy_marshal_value.pair": 0.9995363354682922,
+   "enemy_marshal_value.gap": 0.3347308933734894,
+   "enemy_marshal_value.n": 2157,
+   "belief_on_excluded_ranks.mass": 0.0017422185046598315,
+   "belief.n": 2181,
+   "belief_logloss.nats": 2.1515681743621826,
+   "belief_gain_over_counts.nats": -0.015336275100708008
+  },
+  "../runs/damped_1_sym/net_final.pt": {
+   "win_or_lose.mass": 0.09096640348434448,
+   "win_or_lose.top": 0.08537781983613968,
+   "win_or_lose.pair": 0.91167813539505,
+   "win_or_lose.n": 1019,
+   "free_capture.mass": 0.23213285207748413,
+   "free_capture.top": 0.2711864411830902,
+   "free_capture.n": 59,
+   "refuse_lost_attack.mass": 0.01833631470799446,
+   "refuse_lost_attack.top": 0.013738960027694702,
+   "refuse_lost_attack.n": 1019,
+   "flee_the_stronger.pair": 0.9276018738746643,
+   "flee_the_stronger.mass": 0.3589709401130676,
+   "flee_the_stronger.n": 221,
+   "spy_on_marshal.mass": 0.9448936581611633,
+   "spy_on_marshal.top": 0.9626168012619019,
+   "spy_on_marshal.pair": 0.9999999403953552,
+   "spy_on_marshal.n": 214,
+   "miner_on_bomb.mass": 0.050677139312028885,
+   "miner_on_bomb.top": 0.05053598806262016,
+   "miner_on_bomb.pair": 0.98009192943573,
+   "miner_on_bomb.n": 653,
+   "non_miner_on_bomb.mass": 0.0018249077256768942,
+   "non_miner_on_bomb.top": 0.0012165450025349855,
+   "non_miner_on_bomb.n": 822,
+   "empty_bluff.mass": 0.4742482304573059,
+   "empty_bluff.top": 0.4857819974422455,
+   "empty_bluff.n": 422,
+   "empty_or_real_bluff.mass": 0.4742482304573059,
+   "empty_or_real_bluff.top": 0.4857819974422455,
+   "empty_or_real_bluff.pair": 0.6919431686401367,
+   "empty_or_real_bluff.n": 422,
+   "take_the_certain_flag.mass": 0.5239388942718506,
+   "take_the_certain_flag.top": 0.5512836575508118,
+   "take_the_certain_flag.n": 16048,
+   "own_marshal_value.pair": 0.9958294630050659,
+   "own_marshal_value.gap": 0.3464061915874481,
+   "own_marshal_value.n": 2158,
+   "enemy_marshal_value.pair": 0.9995363354682922,
+   "enemy_marshal_value.gap": 0.32628974318504333,
+   "enemy_marshal_value.n": 2157,
+   "belief_on_excluded_ranks.mass": 0.001331566832959652,
+   "belief.n": 2181,
+   "belief_logloss.nats": 2.1562421321868896,
+   "belief_gain_over_counts.nats": -0.02001023292541504
+  }
+ }
+}

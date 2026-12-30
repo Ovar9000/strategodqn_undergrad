@@ -1,0 +1,116 @@
+{
+ "primary": "sampled_raw",
+ "verdict": "no clear difference",
+ "primary_z": 1.504539695470831,
+ "replacement_rule_53_every_seed": false,
+ "modes": {
+  "sampled_raw": {
+   "per_seed": [
+    {
+     "games": 2000,
+     "wins": 967,
+     "losses": 941,
+     "draws": 92,
+     "score": 0.5065,
+     "se": 0.010919197543775825,
+     "z": 0.595281839525386
+    },
+    {
+     "games": 2000,
+     "wins": 991,
+     "losses": 924,
+     "draws": 85,
+     "score": 0.51675,
+     "se": 0.010933765076587295,
+     "z": 1.5319517003220762
+    }
+   ],
+   "pooled": {
+    "games": 4000,
+    "wins": 1958,
+    "losses": 1865,
+    "draws": 177,
+    "score": 0.511625,
+    "se": 0.007726615678532873,
+    "z": 1.504539695470831
+   },
+   "p": 0.13244246040892793,
+   "seed_disagreement_se": 0.663328174095907,
+   "p_holm": 0.13244246040892793
+  },
+  "greedy_raw": {
+   "per_seed": [
+    {
+     "games": 2000,
+     "wins": 916,
+     "losses": 847,
+     "draws": 237,
+     "score": 0.51725,
+     "se": 0.010489934163282436,
+     "z": 1.644433580944634
+    },
+    {
+     "games": 2000,
+     "wins": 919,
+     "losses": 855,
+     "draws": 226,
+     "score": 0.516,
+     "se": 0.010523640054657895,
+     "z": 1.5203864743471736
+    }
+   ],
+   "pooled": {
+    "games": 4000,
+    "wins": 1835,
+    "losses": 1702,
+    "draws": 463,
+    "score": 0.516625,
+    "se": 0.0074294365428173624,
+    "z": 2.2377201695157805
+   },
+   "p": 0.025239309118253943,
+   "seed_disagreement_se": 0.08412489282170633,
+   "p_holm": 0.050478618236507886
+  }
+ },
+ "warnings": [],
+ "a": "../runs/damped_1_sym/net_final.pt",
+ "b": "../runs/damped_1/net_final.pt",
+ "setups_a": null,
+ "setups_b": null,
+ "seeds": [
+  368289,
+  23211
+ ],
+ "games_per_seed": 2000,
+ "raw": {
+  "sampled_raw": [
+   {
+    "seed": 368289,
+    "wins": 967,
+    "losses": 941,
+    "draws": 92
+   },
+   {
+    "seed": 23211,
+    "wins": 991,
+    "losses": 924,
+    "draws": 85
+   }
+  ],
+  "greedy_raw": [
+   {
+    "seed": 368289,
+    "wins": 916,
+    "losses": 847,
+    "draws": 237
+   },
+   {
+    "seed": 23211,
+    "wins": 919,
+    "losses": 855,
+    "draws": 226
+   }
+  ]
+ }
+}

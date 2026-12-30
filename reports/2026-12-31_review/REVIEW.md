@@ -87,6 +87,6 @@ Not worth doing: faster kernels (under 5% available, the forward pass is 87% of 
 | Error of the predicted result | +0.003 +-0.009 | passed (limit 0.03) |
 | Mirror average: sampled / greedy / against equal entropy | 52.0% / 53.9% / 54.0% | passed, sampled narrowly |
 | Game of the Generals from random weights in 30 min: random / scripted player | 99.95% / 95.4% | passed (limits 95 and 70) |
-| D2: the network taught its own mirror average | PENDING | |
+| D2: the network taught its own mirror average in 15 min: greedy / sampled / disagreement | 51.7% / 51.2% / 0.325 to 0.200 | **failed** (needed 52% greedy and half the disagreement), not adopted |
 
 Not measured: play against people, how exploitable the final player is, and the search with the repaired sampler.

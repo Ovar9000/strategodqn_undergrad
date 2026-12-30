@@ -7,7 +7,7 @@ Branch: `next/damped-search-generality`. Times are local.
 ## State (update this first)
 - 06:03 `damped_1` finished (8 h, 300 M decisions). 06:27 final tests done: P1 passed. 06:28 web page switched to it (old model in
   `runs/ppo_5_10x128/web_backup`). 06:46 D1 passed; the browser player averages over the mirror.
-- 06:46 Game of the Generals run (`runs/gotg_1.out`), test in `gotg_test.txt` (QUEUE DONE), then D2 (`d2_distill.txt`, D2 DONE).
+- 07:17 Game of the Generals passed. 07:38 D2 failed. Full test suite 335 passed. Nothing is running; the night's work is finished.
 - Not done on purpose: normalising the value loss. It is a change of scale that has to be tuned (0.5 against 2.0) in a run of its own.
 - Checks during training (1000 sampled games each, own setups): vs the shipped network 85.8% (3.1 h), 86.9% (3.85 h), 88.6% (4.63 h);
   vs e4_lam 79.7%, 84.3%, 84.0%.
@@ -69,6 +69,7 @@ every option).
 | P1 | vs shipped, own setups against the default bank: 91.55 / 92.00% (4,000 games); both own pools 89.2%; both default 73.3%; itself at 3.84 h 66.7%; experts 98.0% and 96.4% (shipped: 96.3% and 87.4%); value error +0.003 +-0.009 | passed, web model replaced |
 | D1 | sampled 50.58 / 53.42%, greedy 53.40 / 54.37%, against the entropy-matched plain network 54.62 / 53.27% | passed (sampled narrowly) |
 | Exam | own games: sound; experts' games: belief gain -0.015 nats (shipped +0.190); certain Flags in real games 14 of 14 taken | the belief stays the open weakness, but the score against the experts rose |
+| D2 | greedy 51.66% (needed 52), sampled 51.16% (needed 49.5), disagreement 0.325 to 0.200 (needed half), belief log-loss +0.004 (allowed 0.02) | failed, not adopted |
 | D4 | Game of the Generals, 6x64 from random weights, 30 min: random 99.95%, scripted 95.35% (limits 95 and 70), mirror average 53.10% +-2.11 against plain | passed |
 
 ## Round 6: Neon's sign-off
