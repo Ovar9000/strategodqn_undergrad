@@ -1,0 +1,12 @@
+games of experts   ply   0  games 512  shown  0.0  counting 2.270 | ppo_5 +0.104  10x128 +0.104  damped_1 +0.073
+games of experts   ply  20  games 508  shown  0.2  counting 2.228 | ppo_5 +0.070  10x128 +0.033  damped_1 -0.121
+games of experts   ply  50  games 505  shown  0.8  counting 2.177 | ppo_5 +0.184  10x128 +0.146  damped_1 -0.038
+games of experts   ply 100  games 505  shown  0.9  counting 2.129 | ppo_5 +0.245  10x128 +0.200  damped_1 +0.011
+games of experts   ply 200  games 495  shown  0.9  counting 2.109 | ppo_5 +0.254  10x128 +0.205  damped_1 +0.016
+games of experts   ply 400  games  74  shown  1.3  counting 2.087 | ppo_5 +0.249  10x128 +0.188  damped_1 -0.034
+games of damped_1  ply   0  games 512  shown  0.0  counting 2.270 | ppo_5 +0.104  10x128 +0.104  damped_1 +0.073
+games of damped_1  ply  20  games 510  shown  0.8  counting 2.235 | ppo_5 +0.185  10x128 +0.179  damped_1 +0.195
+games of damped_1  ply  50  games 499  shown  2.1  counting 2.184 | ppo_5 +0.212  10x128 +0.217  damped_1 +0.216
+games of damped_1  ply 100  games 456  shown  2.8  counting 2.077 | ppo_5 +0.199  10x128 +0.206  damped_1 +0.194
+games of damped_1  ply 200  games 379  shown  3.2  counting 1.898 | ppo_5 +0.198  10x128 +0.215  damped_1 +0.201
+games of damped_1  ply 400  games 246  shown  3.3  counting 1.620 | ppo_5 +0.198  10x128 +0.215  damped_1 +0.197
