@@ -26,7 +26,7 @@ Branch: `next/damped-search-generality`. Times are local.
 | damped_1's lead is mostly its setups | Neon | both sides with their own learned setups: 82.8% sampled, 81.1% greedy (2 x 1000 games each) | refuted |
 | Stopping decided games early saves time | Claude | \|V\| > 0.95 for 8 plies saves 0.7% of plies | refuted |
 | Faster GPU kernels are available | Claude | fp16, NCHW, frozen graph: under 5% or slower; forward pass is 87% of play time | refuted |
-| The network ignores the board's mirror symmetry | Claude | policy vs mirrored policy: total variation 0.33, same top move 64%. Averaging both, 2000 games each: sampled 52.5%, 53.3%; greedy 55.5% (first seed) | confirmed; fresh seeds to follow |
+| The network ignores the board's mirror symmetry | Claude | policy vs mirrored policy: total variation 0.33, same top move 64%. Averaging both, 2000 games each: sampled 52.5%, 53.3%; greedy 55.5%, 55.0% (`mirror_net459.txt`) | confirmed; fresh seeds to follow |
 
 
 ## Rounds 2 and 3: decisions and their kill criteria
@@ -58,3 +58,9 @@ For the next long run (agreed): 5 to 10% of games against older or scripted play
   Without rivals and snapshots the trained weights are bit-identical to before.
 - Game of the Generals GPU trials: 4 min with few updates per game failed (53% vs random); 6 min with 32 updates per iteration
   reached 99.2% vs random and 27.4% vs rules. The second setting is used for the 30-minute run.
+
+## Round 5: Neon's check of the review, the rivals code and Appendix C
+Confirmed and corrected: e4_lam is a sibling, not a parent, of damped_1 (the true line, `exam_line.txt`, shows the same loss: 0.190, 0.088, 0.002); the exam's
+smallest question has 59 positions; the open bias of the product of marginals was missing from Appendix C; "runs unchanged" was overstated; results
+against snapshots and rivals are now counted separately. Not changed: a resumed run does not check that its options are the same as before (true of
+every option).

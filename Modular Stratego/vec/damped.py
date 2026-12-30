@@ -194,7 +194,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--league-size', type=int, default=6)
     ap.add_argument('--rivals', nargs='*', default=[], help='fixed opponents from outside this run: network files, `expert`, '
                     '`styles.json#1`, gotg-random, gotg-rules')
-    ap.add_argument('--p-rivals', type=float, default=0.1, help='share of games against --rivals (which are dealt setups from the bank), '
+    ap.add_argument('--p-rivals', type=float, default=0.1, help='share of games against --rivals (which are dealt setups from the bank; '
+                    '--p-snapshot applies to the other games), '
                     'against forgetting how other kinds of player play')
     ap.add_argument('--no-battle', type=int, default=200, help='plies without a battle before a training draw')
     ap.add_argument('--bank', default=None, help='setup bank .pt ((M, squares) ranks); default: the bank of the game')
@@ -310,7 +311,7 @@ def main(argv=None):
     opponent = torch.full((N,), -1, dtype=torch.long, device=dev)     # -1 self-play, j = snapshot j, RIVAL + j = rival j
     learner_side = torch.ones(N, dtype=torch.long, device=dev)
     ends = torch.zeros(6, device=dev)
-    tally = torch.zeros(3, device=dev)                                # vs snapshots: win / loss / draw
+    tally = torch.zeros(2, 3, device=dev)                             # vs snapshots, vs rivals: win / loss / draw
     count = {'plies': 0.0, 'games': 0}
 
     def assign(idx):
@@ -372,10 +373,9 @@ def main(argv=None):
         ends.add_(torch.bincount(env.end_type[idx], minlength=6).float())
         count['plies'] += float(env.ply[idx].sum())
         count['games'] += idx.numel()
-        sn = idx[opponent[idx] >= 0]
-        if sn.numel():
-            r = res[sn] * torch.where(mover_side[sn] == learner_side[sn], 1, -1)
-            tally.add_(torch.stack([(r > 0).sum(), (r < 0).sum(), (r == 0).sum()]).float())
+        r = res[idx] * torch.where(mover_side[idx] == learner_side[idx], 1, -1)
+        for k, sn in enumerate(((opponent[idx] >= 0) & (opponent[idx] < RIVAL), opponent[idx] >= RIVAL)):
+            tally[k] += torch.stack([((r > 0) & sn).sum(), ((r < 0) & sn).sum(), ((r == 0) & sn).sum()]).float()
         assign(idx)
 
     def save_state(elapsed, checkpoint=True):
@@ -518,7 +518,7 @@ def main(argv=None):
                 f"games {count['games']} len {count['plies'] / max(count['games'], 1):.0f} ends flag {int(ends[1])} "
                 f"nomove {int(ends[2])} nobattle {int(ends[3])} limit {int(ends[4])}"
                 + (f' backrow {int(ends[5])}' if args.game == 'gotg' else '')
-                + (f" | snap {int(tally[0])}/{int(tally[1])}/{int(tally[2])}" if league or rivals else '')
+                + ''.join(f" | {who} {int(w)}/{int(l)}/{int(d)}" for who, on, (w, l, d) in (('snap', league, tally[0]), ('rivals', rivals, tally[1])) if on)
                 + (f" | pool V {float(pool_v.mean()):+.3f} sd {float(pool_v.std()):.3f} acc {pool_acc:.2f} tau {tau:.3f}"
                    if pool is not None else ''))
             if pool is not None and iteration % 100 == 0 and args.game == 'stratego':

@@ -2726,17 +2726,19 @@ is still worth its cost once search is added. All search tests used the same see
 
 \emph{Errors found later.} A review on 2026-12-31 found that all these games had used a biased sampler. The
 ranks were dealt to the hidden squares one after the other, which favours the first squares; in a case
-small enough to count by hand, an arrangement with a probability of 0.549 was drawn with a frequency of
+that can be solved exactly by symmetry, an arrangement with a probability of 0.549 was drawn with a frequency of
 0.094. The sampler now improves each sample with 100 rounds of random swaps (Metropolis steps) and gives 0.55. A game won inside a
 simulation was also discounted once too often, and an odd number of plies would have ended on the enemy's
 value with the wrong sign (the tests above used even numbers). The gains in this section were measured with
-the first two errors present and have not been repeated with the corrected search.
+the first two errors present and have not been repeated with the corrected search. One approximation remains: the
+search multiplies the probabilities of the single squares, which exaggerates confident beliefs once the piece
+counts are enforced (in a case of two squares, 0.80 became 0.94). Its effect on strength is unknown.
 
 \paragraph{Lesson.} For a small network, a few hundred short simulated games per move were worth more
 than the last two rounds of training (60.7\% for \texttt{ppo\_4} and about 57\% for \texttt{ppo\_5}, each
 against its parent), and they need no training. An unexpectedly large
 gain in a hidden-information game should first be tested for a leak of the hidden information. A sampler should
-be compared with exact enumeration on a case small enough to enumerate: the search gained strength in
+be compared with a case whose exact answer is known: the search gained strength in
 spite of its bias, so its results gave no hint of the error.
 
 % ------------------------------------------------------------------------------------------
@@ -2755,8 +2757,8 @@ agreed on the best move in only 64\% of the positions, while the two values diff
 The learned part of the disagreement is noise by construction, and averaging removes part of it.
 
 \paragraph{Result.} The averaged player scored 52.5\% and 53.3\% against the same network without averaging
-(sampled, 2\,000 games on each of two seeds, $z = 2.3$ and $3.0$) and 55.5\% greedy on the first seed
-($z = 5.3$). This was the exploratory measurement. The confirming test, with fresh seeds, the final network and two controls (the
+(sampled, 2\,000 games on each of two seeds, $z = 2.3$ and $3.0$) and 55.5\% and 55.0\% greedy
+($z = 5.3$ and $4.8$). This was the exploratory measurement. The confirming test, with fresh seeds, the final network and two controls (the
 plain network sharpened to the same entropy, and an average of probabilities instead of logits), was
 fixed beforehand and is reported when that network is finished.
 
@@ -2779,14 +2781,15 @@ positions come from games of the scripted players or of a chosen network.
 \paragraph{Why.} Win rates between related networks rank them but do not say what any of them
 understands, and they cannot show a weakness that all of them share.
 
-\paragraph{Result.} Six networks were graded on about 2\,000 positions for the values and the beliefs and on 214 to 16\,048
+\paragraph{Result.} Six networks were graded on about 2\,000 positions for the values and the beliefs and on 59 to 16\,048
 for the tactical questions. Four results stood out. (1) The value of a Marshal is learned
 late: removing the enemy's Marshal raised the value in 50\% of the positions for \texttt{ppo\_1} (no better
 than chance), 89\% for \texttt{ppo\_5\_10x128} and 100\% for \texttt{damped\_1} at 3.84 hours. (2) The belief
 of the strongest network is a model of its own kind of opponent. In positions from its own games it was 0.185\,nats
 per hidden piece better than counting; in positions from the scripted players' games it was 0.002\,nats better, against
-0.233 for the weaker \texttt{ppo\_5}, which had trained against such players. The loss was gradual along one line of
-networks: 0.190 for \texttt{ppo\_5\_10x128}, 0.078 after one hour of pure self-play, 0.002 after four more hours. (3) In those same unfamiliar positions it also put 1.9\% of
+0.233 for the weaker \texttt{ppo\_5}, which had trained against such players. The loss was gradual from parent to
+child: 0.190 for \texttt{ppo\_5\_10x128}, 0.088 for \texttt{e4\_pool} after one hour of pure self-play from it, and 0.002 for
+\texttt{damped\_1} after 3.84 more hours. (3) In those same unfamiliar positions it also put 1.9\% of
 its probability on attacks that were certain to fail, against 0.4\% in its own games. (4) No trained network always
 captured a Flag that was certain, in endgames built so that every other enemy piece was shown. In
 positions from \texttt{damped\_1}'s own games the capture was the first choice in 88.8\% of the cases for
