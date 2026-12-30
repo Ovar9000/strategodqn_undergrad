@@ -2874,9 +2874,19 @@ battles, and the resulting probabilities differed from exact enumeration by a to
 first check. A small network (32 channels, 2 blocks), trained from random weights for 12 minutes on the
 processor, scored 86.8\%, 83.0\% and 77.5\% against a random player at its three evaluations (200 games
 each), and 14.8\%, 22.5\% and 23.0\% against a scripted player. The gate set beforehand was 80\% against the
-random player, which the last evaluation missed. A run on the GPU is needed before anything can be said about playing strength.
+random player, which the last evaluation missed.
 
-\paragraph{Lesson.} What did not transfer was the input, not the algorithm: the rules, the public facts
+The run on the GPU was more successful. A first trial of four minutes with 3 to 8 updates per iteration learned almost nothing (53\% against
+the random player); with 32 smaller updates per iteration six minutes were enough for 99.2\%. A network of 6 blocks and 64
+channels was then trained from random weights for 30 minutes with the second setting (66.5\,M decisions). The criteria fixed beforehand were
+95\% against the random and 70\% against the scripted player. On two fresh seeds of 1\,000 games each it scored 99.95\% and 95.4\%
+($\pm 0.9$), sampled, and 95.3\% against the scripted player with greedy moves. Averaging over the mirror image (Section~\ref{sec:mirror})
+gave 53.1\% ($\pm 2.1$) against the same network without it, so that finding carries over as well. The scripted player is simple
+and was written in the same night, so the result shows that the method learns the game, not how strong
+the player is against people.
+
+\paragraph{Lesson.} The first setting failed only because it made too few updates per game played, which looks
+like a method that does not transfer. What really did not transfer was the input, not the algorithm: the rules, the public facts
 worth showing to the network and the bookkeeping of what the enemy can know had to be written anew, and one of
 them is a trap. How much the enemy can infer about one's own piece depends on the enemy's hidden rank, so
 showing it to the network would leak that rank.

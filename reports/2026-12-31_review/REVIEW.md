@@ -7,7 +7,7 @@ which claims failed is in [LOG.md](LOG.md). "The paper" is Ataraxos (arXiv 2511.
 
 - **Is the structure complete?** The pipeline is: rules engine, training, learned setups, belief, search, verification, a browser
   player, and now a second game. What is missing is evidence against people: no human has played it under test conditions.
-- **How close to the paper?** Close in method, far in scale. The same family of algorithm runs, with about 1,000 times fewer
+- **How close to the paper?** Close in method, far in scale. The same family of algorithm runs, with roughly 700 times fewer
   decisions, and the two parts that made the paper's play-time search strong (a separate belief network, long observations) are small here.
 - **Does it generalise?** The training algorithm does: Game of the Generals trains with the same trainer, setup pool and match code, through
   a small description of the game (`vec/games.py`). The input features had to be written anew, and the search, the search server and
@@ -24,23 +24,23 @@ which claims failed is in [LOG.md](LOG.md). "The paper" is Ataraxos (arXiv 2511.
 | Play-time search | works, no strength numbers since the repair | the order bias of the sampler was fixed tonight, the old gains were measured with it; confident beliefs are still exaggerated (0.80 becomes 0.94 in a two-square case) |
 | Verification | done | `vec/verify.py`: fresh seeds, one primary comparison fixed beforehand |
 | Qualitative tests | new tonight | `vec/exam.py`, positions checked against the rules |
-| Browser player | done | plays the shipped network; the safety filter now takes a certain Flag |
+| Browser player | done | plays the network of last night with its learned setups; takes a certain Flag; averages over the mirror |
 | Test against people | **missing** | - |
-| Second game | engine and trainer done; strength: see section 6 | parity with an independently written engine |
+| Second game | engine and training done, no search and no page | parity with an independently written engine; section 6 |
 
 ## 3. Distance to the paper
 
 | | Paper | Here |
 |---|---|---|
-| Hardware for training | 16 H100 for a week, 4 H100 for 4 days for the belief | one laptop RTX 3060, 8 hours for the current run |
-| Decisions in training | 208 billion | about 0.17 billion after 4.7 h of the current run, plus its ancestors |
+| Hardware for training | 16 H100 for a week, 4 H100 for 4 days for the belief | one laptop RTX 3060, 8 hours for the last run |
+| Decisions in training | 208 billion | 0.3 billion in the 8-hour run, plus its ancestors |
 | Move network | 14.7 M parameters, transformer | 3.5 M, convolutional |
 | Setups | a 12.6 M network of its own | Metropolis samples from the value of the first position |
 | Belief | a 57.1 M network of its own, predicts the pieces one after the other, dropout against unfamiliar opponents | one layer, each piece on its own |
 | Observation | about 454 planes of facts and the last 32 moves | 59 planes, the last two moves |
 | Policy update | reverse KL to old policy and to uniform, advantage filter, clipping, annealing | the same ingredients; longer horizon (lambda 0.85 / 0.95 against 0.5 / 0.8), which won 52.5% here |
 | Search | 1,000 rollouts of 40 plies | 200 rollouts of 10 plies in the tests so far |
-| Symmetry | setups in random left-right orientation | none; mirrored positions get different answers (section 4) |
+| Symmetry | setups in random left-right orientation | none in training; since tonight averaged at play time |
 | Value of a draw | not checked in this review | -0.5 for both sides, so the game is not zero-sum in training |
 | Draw rule in training | 100 plies without a battle did better than 200 | 200 |
 | Result | beat the strongest human player 15-1 with 4 draws | beats all its predecessors and the scripted players; never tested on strong people |
@@ -56,8 +56,11 @@ From the tactics exam and its follow-ups:
 - **Its belief only fits its own kind of player.** With the same setups, at ply 20: +0.195 nats over plain counting in its own games, -0.121 in
   games of the scripted players. The older networks, which trained against scripted players too, stay positive in both. The cause is the way the
   opponent moves, not the setups: at ply 0 there is no difference. The paper names the same risk for human opponents.
-- **It does not always take a certain win.** 16 of 38 certain Flags in reach were passed up in 1,024 games. The play-time filter now takes them.
-- **It does not know that the board is symmetric.** The best move changed in 36% of mirrored positions.
+  The finished network is at -0.015 over all phases. It still beats the scripted players more often than its predecessor did, so this is a risk for the search and
+  against people, not a loss that has been measured.
+- **It does not always take a certain win.** The network at 3.84 h passed up 16 of 38 certain Flags in 1,024 games; the finished one took all 14, but
+  misses 14% in constructed endgames. The play-time filter now takes them.
+- **It does not know that the board is symmetric.** The best move changed in 36% of mirrored positions. Averaging both answers is worth 2 to 4 points.
 
 ## 5. What to do next, in order
 
@@ -74,4 +77,15 @@ Not worth doing: faster kernels (under 5% available, the forward pass is 87% of 
 
 ## 6. Results of the night
 
-_To be filled when the run and its tests finish (about 06:05 and 08:00)._
+| Test, criteria fixed beforehand | Result | |
+|---|---|---|
+| Finished network with its setups against the shipped one (4,000 games) | 91.8% +-0.8 | passed, now on the web page |
+| the same, both with learned setups / both with default setups | 89.2% / 73.3% | |
+| against itself at 3.84 h | 66.7% +-2.0 | the second half of the run still paid |
+| against the two scripted players (shipped network) | 98.0% (96.3%) and 96.4% (87.4%) | passed |
+| Error of the predicted result | +0.003 +-0.009 | passed (limit 0.03) |
+| Mirror average: sampled / greedy / against equal entropy | 52.0% / 53.9% / 54.0% | passed, sampled narrowly |
+| Game of the Generals from random weights in 30 min: random / scripted player | 99.95% / 95.4% | passed (limits 95 and 70) |
+| D2: the network taught its own mirror average | PENDING | |
+
+Not measured: play against people, how exploitable the final player is, and the search with the repaired sampler.

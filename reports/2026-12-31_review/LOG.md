@@ -69,3 +69,4 @@ every option).
 | P1 | vs shipped, own setups against the default bank: 91.55 / 92.00% (4,000 games); both own pools 89.2%; both default 73.3%; itself at 3.84 h 66.7%; experts 98.0% and 96.4% (shipped: 96.3% and 87.4%); value error +0.003 +-0.009 | passed, web model replaced |
 | D1 | sampled 50.58 / 53.42%, greedy 53.40 / 54.37%, against the entropy-matched plain network 54.62 / 53.27% | passed (sampled narrowly) |
 | Exam | own games: sound; experts' games: belief gain -0.015 nats (shipped +0.190); certain Flags in real games 14 of 14 taken | the belief stays the open weakness, but the score against the experts rose |
+| D4 | Game of the Generals, 6x64 from random weights, 30 min: random 99.95%, scripted 95.35% (limits 95 and 70), mirror average 53.10% +-2.11 against plain | passed |
