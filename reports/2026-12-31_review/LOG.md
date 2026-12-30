@@ -5,9 +5,11 @@ kill criterion is written down before an experiment starts. If no agreement: Son
 Branch: `next/damped-search-generality`. Times are local.
 
 ## State (update this first)
-- 01:52 `damped_1` resumed at 3.84 h of 8 h (detached: `runs/damped_1/night.py`), due about 06:05. Its final tests follow
-  automatically into `runs/damped_1/final_test.out`. Pause: create `runs/damped_1/STOP`.
-- Next: Game of the Generals engine (CPU work), test suite, then mirror averaging.
+- 02:46 `damped_1` at 4.7 h of 8 h (detached: `runs/damped_1/night.py`), due about 06:05. Final tests follow by themselves in
+  `runs/damped_1/final_test.out`. Pause: create `runs/damped_1/STOP`.
+- Checks during training (1000 sampled games each, own setups): vs the shipped network 85.8% (3.1 h), 86.9% (3.85 h), 88.6% (4.63 h);
+  vs e4_lam 79.7%, 84.3%, 84.0%.
+- Order agreed for 06:05-08:00: final tests, D1 (mirror test), Game of the Generals on the GPU, then D2 if time remains.
 
 ## Round 1: claims and what the checks said
 | Claim | By | Check | Verdict |
@@ -22,3 +24,26 @@ Branch: `next/damped-search-generality`. Times are local.
 | Stopping decided games early saves time | Claude | \|V\| > 0.95 for 8 plies saves 0.7% of plies | refuted |
 | Faster GPU kernels are available | Claude | fp16, NCHW, frozen graph: under 5% or slower; forward pass is 87% of play time | refuted |
 | The network ignores the board's mirror symmetry | Claude | policy vs mirrored policy: total variation 0.33, same top move 64%. Averaging both, 2000 games each: sampled 52.5%, 53.3%; greedy 55.5% (first seed) | confirmed; fresh seeds to follow |
+
+
+## Rounds 2 and 3: decisions and their kill criteria
+| Id | Decision | Accepted only if |
+|---|---|---|
+| P1 | Finish `damped_1` unchanged, then test | web model replaced only with >= 53% on both fresh seeds and no loss against the experts |
+| D1 | Mirror averaging at play time (`d1_mirror.py`) | greedy >= 52% on both seeds (pooled z >= 2.5), sampled >= 51.5% pooled and no seed under 50.5%, and mirror vs the entropy-matched plain network >= 51.0% pooled (z >= 1.5, no seed under 50%) |
+| D2 | 15 min distillation of the final network into its own mirror average; judge `net_final.pt` | vs parent on 2 x 2000 fresh games: greedy >= 52% pooled, sampled >= 49.5%, disagreement at ply 100 at least halved, exam belief log-loss not worse by more than 0.02 |
+| D3 | Game of the Generals as a second game on the same trainer | done; parity with an engine Neon wrote independently |
+| D4 | GPU run for it, from random weights | beats random > 95% and the scripted player > 70% |
+
+Game of the Generals CPU smoke (12 min, 32x2): vs random 86.8 / 83.0 / 77.5%, vs rules 14.8 / 22.5 / 23.0%. The 80% gate was missed at the last check.
+
+## Round 4: the tactics exam (`exam*.txt`)
+| Claim | By | Check | Verdict |
+|---|---|---|---|
+| Contact positions mark non-Scouts as having made a long move | Neon | 15% of them | confirmed, fixed, tested |
+| `flee_the_stronger` has rows without an answer | Neon | 10% | confirmed, fixed |
+| Missing a certain Flag is an artefact of unrealistic boards | Neon | realistic endgames of at most 6 enemy pieces: still 70 to 90% for damped_1 | refuted |
+| Belief is over-specialised to self-play | both | gain over counting on experts' positions 0.190 -> 0.078 -> 0.002 nats along the line of networks; 0.185 on its own games | confirmed |
+| A certain Flag should be forced by the play-time filter | Claude | 16 of 38 chances missed in 1024 self-play games; 1 of those 5 games won | done, Python and browser |
+
+For the next long run (agreed): 5 to 10% of games against older or scripted players and varied setups, against the over-specialisation.

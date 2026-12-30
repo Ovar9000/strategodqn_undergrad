@@ -2610,8 +2610,16 @@ Longer-horizon network & 57.6\% & 67.5\% & 77.8\% & 79.7\% \\
 \end{center}
 The starting network had scored 61.9\% ($\pm 2.1$) against the longer-horizon network, so the first check
 looked like a small loss. The entropy penalty, the learning rate and the setup temperature had just been set back
-to their high starting values, which is a likely but untested reason. The run was paused after 3.84 hours, and the
-test on fresh seeds that was fixed beforehand is still to be played. It is a single run, and it does not
+to their high starting values, which is a likely but untested reason. The run was paused after 3.84 hours.
+The network of that moment was then tested on two fresh seeds against \texttt{ppo\_5\_10x128} with both sides choosing
+their own learned setups, to see whether the lead came from the setups alone. It did not: the score was
+82.8\% sampled ($\pm 1.6$) and 81.1\% greedy over 2\,000 games each.
+
+A review of the trainer before the run was resumed found three faults in the resume: the evaluation clock was reset, so each interruption
+postponed the next check by up to 45 minutes; the random numbers restarted with the same seed; and all
+games started again at ply 0, so the first updates saw only openings. The run was resumed with these corrected
+and with 512 plies played before the first update. At 3.85 hours it scored 86.9\% and 84.3\% against the two
+opponents of the table. It is a single run, and it does not
 show how much each of the three changes contributes.
 
 \paragraph{Lesson.} Playing 3.8 times more games per hour did not by itself give a stronger player, and the first
@@ -2716,10 +2724,119 @@ therefore helps the larger network as well. Against this same opponent the small
 search scored the same within the noise (72.8\% and 73.8\%), so these games do not show that the larger network
 is still worth its cost once search is added. All search tests used the same seed.
 
+\emph{Errors found later.} A review on 2026-12-31 found that all these games had used a biased sampler. The
+ranks were dealt to the hidden squares one after the other, which favours the first squares; in a case
+small enough to count by hand, an arrangement with a probability of 0.549 was drawn with a frequency of
+0.094. The sampler now improves each sample with 100 rounds of random swaps (Metropolis steps) and gives 0.55. A game won inside a
+simulation was also discounted once too often, and an odd number of plies would have ended on the enemy's
+value with the wrong sign (the tests above used even numbers). The gains in this section were measured with
+the first two errors present and have not been repeated with the corrected search.
+
 \paragraph{Lesson.} For a small network, a few hundred short simulated games per move were worth more
 than the last two rounds of training (60.7\% for \texttt{ppo\_4} and about 57\% for \texttt{ppo\_5}, each
 against its parent), and they need no training. An unexpectedly large
-gain in a hidden-information game should first be tested for a leak of the hidden information.
+gain in a hidden-information game should first be tested for a leak of the hidden information. A sampler should
+be compared with exact enumeration on a case small enough to enumerate: the search gained strength in
+spite of its bias, so its results gave no hint of the error.
+
+% ------------------------------------------------------------------------------------------
+\section{A network that ignores the symmetry of the board}
+\label{sec:mirror}
+
+\paragraph{Change.} At play time the network can be asked twice, once for the position and once for its
+left-right reflection, and the two answers are averaged (\texttt{vec/symmetry.py}): the logits of the
+policy, the value, and the log-probabilities of the hidden ranks. The rules of Stratego do not change in
+a mirror, so a perfect player would give the same answer twice.
+
+\paragraph{Why.} The new trainers do not use the mirror augmentation that the thesis learner had. In
+positions at ply 100 of self-play games, the policy of \texttt{damped\_1} (its checkpoint at iteration
+459) and the reflected policy for the reflected position had a mean total variation distance of 0.33 and
+agreed on the best move in only 64\% of the positions, while the two values differed by 0.05 on average.
+The learned part of the disagreement is noise by construction, and averaging removes part of it.
+
+\paragraph{Result.} The averaged player scored 52.5\% and 53.3\% against the same network without averaging
+(sampled, 2\,000 games on each of two seeds, $z = 2.3$ and $3.0$) and 55.5\% greedy on the first seed
+($z = 5.3$). This was the exploratory measurement. The confirming test, with fresh seeds, the final network and two controls (the
+plain network sharpened to the same entropy, and an average of probabilities instead of logits), was
+fixed beforehand and is reported when that network is finished.
+
+\paragraph{Lesson.} A symmetry of the game that the network does not have is measurable in one minute without
+playing a game: compare its answers for a position and its mirror image. The disagreement is an error of
+which the size is known and the correct answer is not needed.
+
+% ------------------------------------------------------------------------------------------
+\section{A tactics exam: what the win rate does not show}
+\label{sec:exam}
+
+\paragraph{Change.} A second kind of test was added next to the head-to-head games
+(\texttt{vec/exam.py}). It takes positions from games, changes one fact in each, and compares the
+network's reaction to both versions: the same contact with a stronger or a weaker enemy piece, a
+Miner or another piece next to a shown Bomb, the same position with and without a Marshal. Ranks are
+swapped between two pieces of the same side, so both versions are legal and have the same material. The
+belief about hidden pieces is scored against the distribution that follows from counting alone. The
+positions come from games of the scripted players or of a chosen network.
+
+\paragraph{Why.} Win rates between related networks rank them but do not say what any of them
+understands, and they cannot show a weakness that all of them share.
+
+\paragraph{Result.} Six networks were graded on about 2\,000 positions for the values and the beliefs and on 214 to 16\,048
+for the tactical questions. Four results stood out. (1) The value of a Marshal is learned
+late: removing the enemy's Marshal raised the value in 50\% of the positions for \texttt{ppo\_1} (no better
+than chance), 89\% for \texttt{ppo\_5\_10x128} and 100\% for \texttt{damped\_1} at 3.84 hours. (2) The belief
+of the strongest network is a model of its own kind of opponent. In positions from its own games it was 0.185\,nats
+per hidden piece better than counting; in positions from the scripted players' games it was 0.002\,nats better, against
+0.233 for the weaker \texttt{ppo\_5}, which had trained against such players. The loss was gradual along one line of
+networks: 0.190 for \texttt{ppo\_5\_10x128}, 0.078 after one hour of pure self-play, 0.002 after four more hours. (3) In those same unfamiliar positions it also put 1.9\% of
+its probability on attacks that were certain to fail, against 0.4\% in its own games. (4) No trained network always
+captured a Flag that was certain, in endgames built so that every other enemy piece was shown. In
+positions from \texttt{damped\_1}'s own games the capture was the first choice in 88.8\% of the cases for
+\texttt{damped\_1} and in 97.3\% for the much weaker \texttt{ppo\_1}.
+
+The last point was followed into complete games. In 1\,024 self-play games of \texttt{damped\_1} there were 38
+decisions with a certain Flag in reach (the only hidden enemy piece that had never moved), and 16 were
+not taken. They came from 5 games, of which the side that missed the win went on to win 1, drew 2 and lost 2. The play-time filter
+(Section~\ref{sec:phase-b}) now plays such a capture whenever it is legal, in the Python player and in
+the browser. The rule uses public facts only and can never be wrong, but it concerns fewer than 1\% of the games, so no gain in
+win rate is claimed.
+
+The exam itself needed correction. Three limits were removed after a pilot, because they measured how
+quickly a won piece is captured and the stronger network scored lower on them. The first version also contained
+impossible positions: pieces other than a Scout marked as having made a Scout's long move (15\% of the contact
+positions in one sample), and questions without an acceptable answer. Tests of the
+positions, not of the scores, now check for both.
+
+\paragraph{Lesson.} Self-play makes a network strong against itself and can make it forget opponents it once
+understood; a head-to-head between two self-play networks cannot reveal this. A diagnostic test set is
+code like any other, and its positions should be verified against the rules before its scores are believed.
+
+% ------------------------------------------------------------------------------------------
+\section{The same trainer on a second game: Game of the Generals}
+\label{sec:gotg}
+
+\paragraph{Change.} The trainer, the setup pool and the match code were separated from Stratego through a small
+description of a game (\texttt{vec/games.py}): how to create it, how to deal the setups, how to store
+a position, and the size of the board and the action space. A second game was added in this form, the
+Philippine Game of the Generals (\emph{Salpakan}; \texttt{vec/gotg.py}): an $8 \times 9$ board, 21 pieces a side with
+15 different ranks, and an arbiter who removes the losing piece without ever showing a rank.
+
+\paragraph{Why.} The method was presented as general, but had been run on one game only. Game of the Generals
+is a harder test of the belief part: in Stratego a battle reveals both pieces, here it only narrows down
+what they can be.
+
+\paragraph{Result.} The Stratego trainer did not change: a short training run gave bit-identical weights before
+and after the separation. The rules engine was compared at every ply with a second engine that was written
+independently from the rules alone, and the two agreed. The set of ranks each hidden piece can still have is tracked through the
+battles, and the resulting probabilities differed from exact enumeration by a total variation distance of
+0.001 on average (339 pieces), against 0.549 when the battle results were ignored. The learned part is only a
+first check. A small network (32 channels, 2 blocks), trained from random weights for 12 minutes on the
+processor, scored 86.8\%, 83.0\% and 77.5\% against a random player at its three evaluations (200 games
+each), and 14.8\%, 22.5\% and 23.0\% against a scripted player. The gate set beforehand was 80\% against the
+random player, which the last evaluation missed. A run on the GPU is needed before anything can be said about playing strength.
+
+\paragraph{Lesson.} What did not transfer was the input, not the algorithm: the rules, the public facts
+worth showing to the network and the bookkeeping of what the enemy can know had to be written anew, and one of
+them is a trap. How much the enemy can infer about one's own piece depends on the enemy's hidden rank, so
+showing it to the network would leak that rank.
 
 % ------------------------------------------------------------------------------------------
 \section{Engineering notes}
