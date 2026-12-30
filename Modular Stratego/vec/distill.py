@@ -13,6 +13,11 @@ and optional early stopping once a target head-to-head score is reached.
 
     python -m vec.distill --teacher ../runs/ppo_4/net_final.pt --out ../runs/distill_10x128 \\
         --channels 128 --blocks 10 --minutes 30 --envs 1024 --seed 4
+
+A network can also be taught its own mirror average (vec/symmetry.py), so that one forward pass gives what
+two gave: `--teacher mirror:NET.pt --init NET.pt --lr 1e-4 --lr-end 1e-5 --warmup 0
+--belief-coef 0.05 --burn-in 512` (the belief loss is about 20 times the policy KL here, so it must be scaled down). `--setups-file` mixes a
+pool of learned setups into half of the games.
 """
 
 import argparse
@@ -30,6 +35,7 @@ from vec.engine import VecStratego
 from vec.net import NetPolicy, PolicyValueNet, belief_loss, load, masked_logits, save
 from vec.ppo import cosine_lr
 from vec.setups import diverse_setup_bank
+from vec.symmetry import load_player
 
 
 def legal_forward_kl(student_logits: torch.Tensor, teacher_logits: torch.Tensor,
@@ -62,11 +68,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--belief-coef', type=float, default=0.5)
     ap.add_argument('--warmup', type=int, default=200, help='Steps before DAgger student driving starts')
     ap.add_argument('--p-student', type=float, default=0.40, help='Fraction of sides driven by student after warmup')
+    ap.add_argument('--burn-in', type=int, default=0,
+                    help='play up to this many plies first, a different number in each game, so the batches mix all phases')
     ap.add_argument('--eval-every', type=int, default=500)
     ap.add_argument('--eval-games', type=int, default=400)
     ap.add_argument('--stop-score', type=float, default=0.0,
                     help='Optional early stop if sampled H2H score vs teacher >= this (0 = disabled)')
     ap.add_argument('--setups', default='diverse', choices=('diverse', 'heuristic'))
+    ap.add_argument('--setups-file', default=None, help='a saved setup pool; half of the training setups come from it')
     ap.add_argument('--bank-size', type=int, default=20000)
     ap.add_argument('--eval-bank-size', type=int, default=4000)
     ap.add_argument('--seed', type=int, default=4)
@@ -82,7 +91,7 @@ def train_distill(args: argparse.Namespace) -> Dict:
     if use_amp:
         torch.backends.cudnn.benchmark = True
 
-    teacher = load(args.teacher, dev).eval()
+    teacher = load_player(args.teacher, dev)                                # a file, or mirror:FILE
     for p in teacher.parameters():
         p.requires_grad_(False)
     in_planes = teacher.config['in_planes']
@@ -101,6 +110,10 @@ def train_distill(args: argparse.Namespace) -> Dict:
 
     bank_fn = diverse_setup_bank if args.setups == 'diverse' else heuristic_setup_bank
     bank = bank_fn(args.bank_size, seed=args.seed).to(dev)
+    if getattr(args, 'setups_file', None):
+        pool = torch.load(args.setups_file, map_location=dev, weights_only=True).long()
+        half = args.bank_size // 2
+        bank[:half] = pool[torch.randint(0, pool.size(0), (half,), device=dev)].to(bank.dtype)
     eval_bank = bank_fn(args.eval_bank_size, seed=args.seed + 10000).to(dev)
 
     with open(os.path.join(args.out, 'config.json'), 'w') as f:
@@ -123,6 +136,13 @@ def train_distill(args: argparse.Namespace) -> Dict:
         # side_is_student[g, s]: whether side s uses student policy after warmup (DAgger)
         side_is_student = torch.rand(N, 2, device=dev) < args.p_student
         deal(env, all_idx, bank)
+        if args.burn_in:
+            age, driver = torch.randint(0, args.burn_in, (N,), device=dev), NetPolicy(teacher, 1.0, amp=use_amp)
+            for ply in range(args.burn_in):                                 # game i is dealt again at ply age[i]
+                done, _ = env.step(driver.act(env))
+                idx = (done | (age == ply)).nonzero().flatten()
+                if idx.numel():
+                    deal(env, idx, bank)
 
         history: List[Dict] = []
         best_score = -1.0

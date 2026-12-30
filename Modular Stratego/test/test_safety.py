@@ -80,6 +80,7 @@ def test_safe_mask_never_leaks_hidden_information():
     env.own[:, 50] = CAPTAIN
     env.opp[0, 40] = BOMB
     env.opp[1, 40] = FLAG
+    env.opp[0, 9], env.opp[1, 9] = FLAG, BOMB            # a second piece that never moved: either may be the Flag
     env.legal = env._legal_mask(env.own, env.opp)
 
     m = safe_mask_for_env(env)
@@ -166,6 +167,26 @@ def test_play_html_has_safe_filter_toggle_on_by_default():
     html = open(PLAY_HTML, encoding='utf-8').read()
     assert re.search(r'<input[^>]*id="safeFilter"[^>]*checked', html), "safeFilter toggle must be checked by default"
     assert 'filterSafeMoves' in html
+
+
+def test_a_certain_flag_is_captured_and_an_uncertain_one_is_not_forced():
+    dev = torch.device('cpu')
+    t = tables(dev)
+    own, opp = torch.zeros(1, 100, dtype=torch.long), torch.zeros(1, 100, dtype=torch.long)
+    rev, mov = torch.zeros(1, 100, dtype=torch.bool), torch.zeros(1, 100, dtype=torch.bool)
+    own[0, 90], own[0, 11] = FLAG, 7
+    opp[0, 1], opp[0, 5], opp[0, 7] = FLAG, 11, BOMB
+    mov[0, 5], rev[0, 7] = True, True                            # a hidden Marshal that has moved, a shown Bomb
+    env = VecStratego(1, dev)
+    legal = env._legal_mask(own, opp)
+    m = safe_legal_mask(own, opp, rev, legal, t, mov)
+    assert m.sum() == 1 and int(t.act_to[m[0].nonzero()[0]]) == 1
+    opp[0, 8] = BOMB                                             # a second hidden piece that never moved
+    m = safe_legal_mask(own, opp, rev, legal, t, mov)
+    assert torch.equal(m, legal)
+    same = opp.clone()
+    same[0, 1], same[0, 8] = BOMB, FLAG                          # the answer does not depend on which one it is
+    assert torch.equal(safe_legal_mask(own, same, rev, legal, t, mov), m)
 
 
 @pytest.mark.skipif(NODE is None, reason='node not available')
@@ -277,6 +298,18 @@ for (let a = 1; a <= 12; a++) {
   }
 }
 
+// 2b. A certain Flag: hidden, never moved, and the only such piece
+{
+  const g = new E.Game().reset(E.heuristicSetup(1), E.heuristicSetup(-1), 1);
+  const at = (i, p, hidden, moved) => { g.actual[i] = p; g.vis[1][i] = p < 0 && hidden ? E.HIDDEN : p; g.moved[i] = moved ? 1 : 0; };
+  g.actual.fill(E.EMPTY); g.vis[1].fill(E.EMPTY); g.vis[-1].fill(E.EMPTY); g.moved.fill(0);
+  at(90, E.P.FLAG); at(11, E.P.CAPTAIN); at(1, -E.P.FLAG, true); at(5, -E.P.MARSHAL, true, true); at(7, -E.P.BOMB, false);
+  let safe = E.filterSafeMoves(g, 1);
+  if (safe.length !== 1 || safe[0][1][0] * 10 + safe[0][1][1] !== 1) { console.error('JS does not take the certain Flag'); process.exit(1); }
+  at(8, -E.P.BOMB, true);                                  // a second candidate: not certain any more
+  if (E.filterSafeMoves(g, 1).length < 2) { console.error('JS takes an uncertain Flag as certain'); process.exit(1); }
+}
+
 // 3. Full ply-by-ply replay parity across games
 let checked = 0, filtered = 0;
 data.games.forEach((g, gi) => {
@@ -352,6 +385,7 @@ def test_distill_smoke_cpu(tmp_path):
     save(PolicyValueNet(channels=8, blocks=1), str(teacher_path), iteration=0)
     out_dir = tmp_path / 'distill_out'
     res = distill_mod.main([
+        '--burn-in', '3',
         '--teacher', str(teacher_path),
         '--out', str(out_dir),
         '--channels', '16',

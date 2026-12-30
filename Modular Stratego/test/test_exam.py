@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from vec.engine import BOMB, FLAG, INITIAL_COUNTS, MINER, SPY
+from vec.engine import BOMB, FLAG, INITIAL_COUNTS, MINER, SCOUT, SPY
 from vec.exam import LIMITS, MARSHAL, build, grade, passed, positions, put_rank
 from vec.net import PolicyValueNet
 
@@ -48,6 +48,7 @@ def test_every_position_is_a_legal_one(exam):
                 assert not (mov & ((x == BOMB) | (x == FLAG))).any(), name
                 assert not (mov & (x == 0)).any(), name
             assert not e.opp_rev[e.opp == 0].any(), name
+            assert not (e.own_long & (e.own != SCOUT)).any() and not (e.opp_long & (e.opp != SCOUT)).any(), name
             if 'act' in q:
                 assert e.legal[torch.arange(q['n']), q['act']].all(), name
 
@@ -71,6 +72,9 @@ def test_the_asked_moves_do_what_the_question_says(exam):
     r = torch.arange(q['n'])
     assert (q['a'].opp[r, t.act_to[q['act']]] == FLAG).all()
     assert (((q['a'].opp > 0) & ~q['a'].opp_rev).sum(1) == 1).all()      # the Flag is the only hidden piece
+    assert (q['a'].opp > 0).sum(1).max() <= 6
+    q = Q['flee_the_stronger']
+    assert (q['flight'] & q['a'].legal).any(1).all() and not (q['flight'] & ~q['b'].legal).any()
     q = Q['empty_bluff']
     r = torch.arange(q['n'])
     e, d, s = q['a'], t.act_to[q['act']], t.act_from[q['act']]

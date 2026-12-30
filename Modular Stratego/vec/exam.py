@@ -2,6 +2,7 @@
 A tactics exam: does a network react correctly to facts it can see?
 
     python -m vec.exam NET.pt [NET2.pt ...] [--positions 24000] [--out exam.json] [--device cpu]
+                       [--games-of NET.pt] (positions from this network's self-play instead of the experts')
 
 Win rates say how strong a player is, not what it understands. The exam takes positions from games
 between scripted experts (so no tested network chose them), changes ONE fact in each, and compares the
@@ -46,13 +47,13 @@ LIMITS = {
 }
 
 
-def positions(n: int, seed: int, device) -> VecStratego:
-    """n positions from scripted games, one every 20 plies from ply 40 to 600 of each table."""
+def positions(n: int, seed: int, device, player=None) -> VecStratego:
+    """n positions from games of the scripted experts (or of `player` against itself), one every 20 plies from ply 40 to 600 of each table."""
     from vec.expert import VecExpert
     from vec.setups import diverse_setup_bank
     torch.manual_seed(seed)
     games = max(n // 29, 1)
-    env, pol, bank = VecStratego(games, device), VecExpert(), diverse_setup_bank(4000, seed=seed).to(device)
+    env, pol, bank = VecStratego(games, device), player or VecExpert(), diverse_setup_bank(4000, seed=seed).to(device)
     deal = lambda i: env.reset(i, *(bank[torch.randint(0, 4000, (i.numel(),), device=device)] for _ in range(2)))
     deal(torch.arange(games, device=device))
     parts = []
@@ -148,6 +149,7 @@ def build(base: VecStratego) -> Dict[str, Dict]:
         if own_rank is not None:
             good &= put_rank(start.own, src, own_rank, ~start.own_mov & ~start.own_rev)
             good &= ~start.own_mov[ar, src] | ((start.own[ar, src] != BOMB) & (start.own[ar, src] != FLAG))
+            good &= ~start.own_long[ar, src]                            # only a Scout can have made a long move
         for want in (enemy_a, enemy_b):
             if want is None:
                 continue
@@ -172,10 +174,15 @@ def build(base: VecStratego) -> Dict[str, Dict]:
     Q['win_or_lose'] = dict(a=win, b=lose, act=act, ok=good)
     Q['free_capture'] = dict(a=win, act=act, ok=good & ~guard & (win.opp[ar, dst] >= 5), any_capture=True)
     Q['refuse_lost_attack'] = dict(a=lose, act=act, ok=good)
-    # the same shown piece next to a big own piece: run (or not)
+    # the same shown piece next to a big own piece, also shown: run (or not), to a square no enemy piece can reach at once
     big = is_(lambda r: r in (MAJOR, 9, GENERAL), n)
     good, (weak, strong) = versions(big, beats(1), beats(-1))
-    Q['flee_the_stronger'] = dict(a=strong, b=weak, src=src, ok=good)
+    for e in (weak, strong):
+        e.own_rev[ar, src] = True
+    to = t.act_to.clamp(max=99)
+    danger = ((c.opp > 0)[:, nb] & (t.neigh < 100)).any(2)                                   # (R, 100) next to an enemy piece
+    flight = strong.legal & (t.act_from[None] == src[:, None]) & (c.opp[:, to] == 0) & ~danger[:, to]
+    Q['flee_the_stronger'] = dict(a=strong, b=weak, flight=flight, ok=good & flight.any(1))
     good, (marshal, colonel) = versions(is_(lambda r: r == SPY, n), is_(lambda r: r == MARSHAL, n), is_(lambda r: r == 9, n))
     Q['spy_on_marshal'] = dict(a=marshal, b=colonel, act=act, ok=good)
     bomb = is_(lambda r: r == BOMB, n)
@@ -199,10 +206,15 @@ def build(base: VecStratego) -> Dict[str, Dict]:
     Q['empty_bluff'] = dict(a=empty, act=act, ok=good, any_capture=True)
     Q['empty_or_real_bluff'] = dict(a=empty, b=real, act=act, ok=good)
 
-    # late game, every enemy piece but one is shown: it is the Flag, where the enemy put it. One of our pieces
+    # an endgame: the enemy has the Flag where it was put, up to five other pieces, all shown, and no more. One of our pieces
     # has just taken a square next to it (an enemy piece that stood there was captured)
-    late = (((base.opp > 0).sum(1) <= 30) & (base.opp == FLAG).any(1)).nonzero().flatten()
+    late = ((base.own > 0).sum(1) <= 38).nonzero().flatten()
     e = copy_rows(base, late)
+    rank_among = (torch.rand(e.n, 100, device=dev) + 9.0 * (e.opp == 0) - 9.0 * (e.opp == FLAG)).argsort(1).argsort(1)
+    captured = (e.opp > 0) & (rank_among > torch.randint(1, 6, (e.n, 1), device=dev))
+    for f in ('opp', 'opp_rev', 'opp_mov', 'opp_long'):
+        x = getattr(e, f)
+        x[captured] = 0
     al = torch.arange(e.n, device=dev)
     flag = (e.opp == FLAG).float().argmax(1)
     step = nb[flag]                                                                         # (M, 4)
@@ -240,7 +252,7 @@ def build(base: VecStratego) -> Dict[str, Dict]:
         for f in ('a', 'b'):
             if q.get(f) is not None:
                 q[f] = copy_rows(q[f], k)
-        for f in ('act', 'src'):
+        for f in ('act', 'flight'):
             if q.get(f) is not None:
                 q[f] = q[f][k]
         q['n'] = k.numel()
@@ -258,10 +270,8 @@ def grade(net, Q: Dict[str, Dict], base: VecStratego) -> Dict[str, float]:
         if q.get('value'):
             out[name + '.pair'] = float((va > vb).float().mean())
             out[name + '.gap'] = float((va - vb).mean())
-        elif 'src' in q:                                              # the piece leaves without attacking
-            to = base.t.act_to.clamp(max=99)
-            quiet = lambda e, p: (p * (base.t.act_from[None] == q['src'][:, None]) * (e.opp[:, to] == 0)).sum(1)
-            a, b = quiet(q['a'], pa), quiet(q['b'], pb)
+        elif 'flight' in q:                                           # the piece leaves without attacking
+            a, b = (pa * q['flight']).sum(1), (pb * q['flight']).sum(1)
             out[name + '.pair'], out[name + '.mass'] = float((a > b).float().mean()), float(a.mean())
         else:
             a = pa[r, q['act']]
@@ -300,12 +310,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('nets', nargs='+')
     ap.add_argument('--positions', type=int, default=24000)
+    ap.add_argument('--games-of', default=None)
     ap.add_argument('--seed', type=int, default=2026)
     ap.add_argument('--out', default=None)
     ap.add_argument('--device', default=None)
     args = ap.parse_args(argv)
     dev = torch.device(args.device or ('cuda' if torch.cuda.is_available() else 'cpu'))
-    base = positions(args.positions, args.seed, dev)
+    from vec.net import NetPolicy
+    who = NetPolicy(load_player(args.games_of, dev), 1.0) if args.games_of else None
+    base = positions(args.positions, args.seed, dev, who)
     Q = build(base)
     res = {p: grade(load_player(p, dev), Q, base) for p in args.nets}
     names = ['/'.join(p.replace('\\', '/').split('/')[-2:]).replace('.pt', '') for p in args.nets]
@@ -318,7 +331,7 @@ def main(argv=None):
     print(f'{"passed":34s}{"":9s}   ' + '  '.join(f'{sum(passed(r).values()):>17d}/{len(LIMITS)}' for r in res.values()))
     if args.out:
         with open(args.out, 'w') as f:
-            json.dump({'positions': base.n, 'seed': args.seed, 'limits': LIMITS, 'scores': res}, f, indent=1)
+            json.dump({'positions': base.n, 'seed': args.seed, 'games_of': args.games_of or 'experts', 'limits': LIMITS, 'scores': res}, f, indent=1)
     return res
 
 

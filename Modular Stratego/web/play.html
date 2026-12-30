@@ -924,14 +924,20 @@ select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 7px; b
 
   // Play-time safety filter (mirrors vec/safety.py): forbid non-Scout attacks on revealed pieces
   // that beat the attacker, and non-Miner attacks on revealed Bombs, unless no other legal move
-  // exists. Reads only public/own view (`game.vis[player]`), never hidden opponent ranks.
+  // exists. A single hidden enemy piece that never moved must be the Flag: if it can be captured,
+  // that is the only move left. Reads only public facts (`game.vis[player]`, `game.moved`), never hidden ranks.
   function isUnsafeAttack(att, def) {
     return (att !== P.SCOUT && battle(att, def) === -1) || (att !== P.MINER && def === P.BOMB);
   }
 
   function filterSafeMoves(game, player, moves) {
     moves = moves || game.legalMoves(player);
-    var view = game.vis[player];
+    var view = game.vis[player], still = [];
+    for (var i = 0; i < N * N; i++) if (view[i] === HIDDEN && !game.moved[i]) still.push(i);
+    if (still.length === 1) {
+      var win = moves.filter(function (m) { return m[1][0] * N + m[1][1] === still[0]; });
+      if (win.length) return win;
+    }
     var safe = moves.filter(function (m) {
       var from = m[0][0] * N + m[0][1], to = m[1][0] * N + m[1][1];
       var v = view[to];

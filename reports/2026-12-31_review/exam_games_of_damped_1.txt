@@ -1,0 +1,33 @@
+                                      limit        ppo_1/net_final       ppo_5/net_final  o_5_10x128/net_final      e4_lam/net_final      damped_1/ema_574      n
+belief_gain_over_counts.nats        >= 0.05             0.018 MISS            0.180 ok              0.187 ok              0.192 ok              0.185 ok     2396
+belief_on_excluded_ranks.mass       <= 0.01             0.007 ok              0.002 ok              0.002 ok              0.003 ok              0.003 ok     2396
+enemy_marshal_value.pair            >= 0.95             0.837 MISS            0.974 ok              0.972 ok              0.997 ok              1.000 ok     1293
+flee_the_stronger.pair              >= 0.90             0.932 ok              0.862 MISS            0.910 ok              0.882 MISS            0.848 MISS   2990
+miner_on_bomb.pair                  >= 0.90             0.873 MISS            0.760 MISS            0.892 MISS            0.833 MISS            0.892 MISS   2818
+non_miner_on_bomb.mass              <= 0.01             0.000 ok              0.001 ok              0.001 ok              0.001 ok              0.001 ok     3254
+own_marshal_value.pair              >= 0.95             0.951 ok              0.991 ok              0.994 ok              0.995 ok              0.996 ok     1283
+refuse_lost_attack.mass             <= 0.01             0.003 ok              0.005 ok              0.004 ok              0.005 ok              0.004 ok     6113
+spy_on_marshal.pair                 >= 0.90             1.000 ok              0.996 ok              0.998 ok              0.995 ok              0.998 ok     1329
+take_the_certain_flag.top           >= 0.95             0.973 ok              0.941 MISS            0.943 MISS            0.930 MISS            0.888 MISS  11438
+win_or_lose.pair                    >= 0.95             0.985 ok              0.961 ok              0.965 ok              0.957 ok              0.969 ok     6113
+belief_logloss.nats                                          1.961                 1.800                 1.792                 1.788                 1.795   2396
+empty_bluff.mass                                             0.828                 0.731                 0.689                 0.564                 0.653    421
+empty_bluff.top                                              0.898                 0.774                 0.736                 0.599                 0.708    421
+empty_or_real_bluff.mass                                     0.828                 0.731                 0.689                 0.564                 0.653    421
+empty_or_real_bluff.pair                                     0.646                 0.625                 0.689                 0.622                 0.656    421
+empty_or_real_bluff.top                                      0.838                 0.758                 0.717                 0.577                 0.691    421
+enemy_marshal_value.gap                                      0.090                 0.259                 0.274                 0.295                 0.381   1293
+flee_the_stronger.mass                                       0.555                 0.511                 0.535                 0.516                 0.497   2990
+free_capture.mass                                            0.824                 0.430                 0.423                 0.388                 0.326   1352
+free_capture.top                                             0.900                 0.487                 0.487                 0.439                 0.362   1352
+miner_on_bomb.mass                                           0.184                 0.091                 0.078                 0.073                 0.061   2818
+miner_on_bomb.top                                            0.197                 0.092                 0.083                 0.075                 0.062   2818
+non_miner_on_bomb.top                                        0.000                 0.002                 0.002                 0.001                 0.000   3254
+own_marshal_value.gap                                        0.110                 0.280                 0.300                 0.310                 0.361   1283
+refuse_lost_attack.top                                       0.003                 0.005                 0.004                 0.004                 0.003   6113
+spy_on_marshal.mass                                          0.919                 0.875                 0.874                 0.840                 0.902   1329
+spy_on_marshal.top                                           0.926                 0.878                 0.884                 0.847                 0.906   1329
+take_the_certain_flag.mass                                   0.970                 0.935                 0.924                 0.913                 0.865  11438
+win_or_lose.mass                                             0.651                 0.298                 0.276                 0.253                 0.216   6113
+win_or_lose.top                                              0.666                 0.313                 0.296                 0.266                 0.224   6113
+passed                                                        8/11                  8/11                  9/11                  8/11                  8/11
