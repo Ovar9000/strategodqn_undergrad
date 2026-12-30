@@ -17,18 +17,19 @@ from typing import Dict, Tuple
 
 import torch
 
-from vec.engine import BOMB, FLAG, SCOUT, VecStratego
+from vec.engine import BOMB, FLAG, SCOUT
+from vec.games import Stratego
 from vec.net import NetPolicy, PolicyValueNet, load
 from vec.setups import diverse_setup_bank
 
 
 @torch.no_grad()
-def setup_value(net: PolicyValueNet, setups: torch.Tensor, chunk: int = 4096) -> torch.Tensor:
+def setup_value(net: PolicyValueNet, setups: torch.Tensor, chunk: int = 4096, game=Stratego) -> torch.Tensor:
     """(M,) predicted result of the side to move at ply 0 with these setups."""
     dev = setups.device
     out = []
     for s in setups.split(chunk):
-        env = VecStratego(s.size(0), dev)
+        env = game.make_env(s.size(0), dev)
         env.reset(torch.arange(s.size(0), device=dev), s, s)     # the enemy's (hidden) ranks are not observed
         obs, _ = env.observe()
         with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == 'cuda'):
@@ -39,13 +40,13 @@ def setup_value(net: PolicyValueNet, setups: torch.Tensor, chunk: int = 4096) ->
 
 @torch.no_grad()
 def mcmc_steps(net: PolicyValueNet, setups: torch.Tensor, values: torch.Tensor, steps: int,
-               tau: float) -> Tuple[torch.Tensor, torch.Tensor, float]:
+               tau: float, game=Stratego) -> Tuple[torch.Tensor, torch.Tensor, float]:
     """`steps` Metropolis swaps on every chain. Returns (setups, values, share of proposals accepted)."""
     M, dev = setups.size(0), setups.device
     ar = torch.arange(M, device=dev)
     setups, values, acc = setups.clone(), values.clone(), 0.0
     for _ in range(steps):
-        i = torch.randint(0, 40, (M,), device=dev)
+        i = torch.randint(0, setups.size(1), (M,), device=dev)
         # j: a square with a different rank (a swap of equal pieces would waste the evaluation). Either
         # square of a pair can be drawn first, and the pair holds the same two ranks after the swap,
         # so a swap and its reverse are proposed equally often.
@@ -53,7 +54,7 @@ def mcmc_steps(net: PolicyValueNet, setups: torch.Tensor, values: torch.Tensor, 
         j = torch.multinomial(differs.float(), 1).squeeze(1)
         prop = setups.clone()
         prop[ar, i], prop[ar, j] = setups[ar, j], setups[ar, i]
-        v = setup_value(net, prop)
+        v = setup_value(net, prop, game=game)
         ok = torch.rand(M, device=dev).log() < (v - values) / tau
         setups = torch.where(ok[:, None], prop, setups)
         values = torch.where(ok, v, values)

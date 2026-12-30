@@ -16,7 +16,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from vec.engine import NUM_OBS_PLANES, NUM_ACTIONS, VecStratego
+from vec.engine import NUM_OBS_PLANES, VecStratego
 
 
 class Block(nn.Module):
@@ -32,21 +32,24 @@ class Block(nn.Module):
 
 
 class PolicyValueNet(nn.Module):
-    def __init__(self, channels: int = 64, blocks: int = 6, in_planes: int = NUM_OBS_PLANES, value_hidden: int = 256):
+    def __init__(self, channels: int = 64, blocks: int = 6, in_planes: int = NUM_OBS_PLANES, value_hidden: int = 256,
+                 rows: int = 10, cols: int = 10, moves: int = 36, ranks: int = 12):
         super().__init__()
         self.config = dict(channels=channels, blocks=blocks, in_planes=in_planes, value_hidden=value_hidden)
-        coords = torch.stack(torch.meshgrid(torch.linspace(-1, 1, 10), torch.linspace(-1, 1, 10), indexing='ij'))
-        self.register_buffer('coords', coords[None])                       # (1, 2, 10, 10)
+        if (rows, cols, moves, ranks) != (10, 10, 36, 12):                 # another game (vec/games.py)
+            self.config.update(rows=rows, cols=cols, moves=moves, ranks=ranks)
+        coords = torch.stack(torch.meshgrid(torch.linspace(-1, 1, rows), torch.linspace(-1, 1, cols), indexing='ij'))
+        self.register_buffer('coords', coords[None])                       # (1, 2, rows, cols)
         self.stem = nn.Conv2d(in_planes + 2, channels, 3, padding=1)
         self.blocks = nn.ModuleList([Block(channels) for _ in range(blocks)])
-        self.policy = nn.Sequential(nn.Conv2d(channels, channels, 1), nn.ReLU(), nn.Conv2d(channels, 36, 1))
+        self.policy = nn.Sequential(nn.Conv2d(channels, channels, 1), nn.ReLU(), nn.Conv2d(channels, moves, 1))
         self.value_conv = nn.Conv2d(channels, 16, 1)
-        self.value_fc = nn.Sequential(nn.Linear(16 * 100 + 2 * channels, value_hidden), nn.ReLU(),
+        self.value_fc = nn.Sequential(nn.Linear(16 * rows * cols + 2 * channels, value_hidden), nn.ReLU(),
                                       nn.Linear(value_hidden, 1))
         # auxiliary head: the rank of the enemy piece on each square (trained on the hidden ones
         # against the true board, which self-play knows). It makes the trunk carry a belief about
         # the hidden pieces, the job the thesis gave to AAREN.
-        self.belief = nn.Conv2d(channels, 12, 1)
+        self.belief = nn.Conv2d(channels, ranks, 1)
 
     def forward(self, obs, with_belief: bool = False):
         x = torch.cat([obs, self.coords.expand(obs.size(0), -1, -1, -1).to(obs.dtype)], 1)
@@ -54,12 +57,12 @@ class PolicyValueNet(nn.Module):
         for b in self.blocks:
             x = b(x)
         x = F.relu(x)
-        logits = self.policy(x).permute(0, 2, 3, 1).reshape(obs.size(0), NUM_ACTIONS)
+        logits = self.policy(x).permute(0, 2, 3, 1).flatten(1)
         pooled = torch.cat([x.mean((2, 3)), x.amax((2, 3))], 1)
         v = torch.cat([F.relu(self.value_conv(x)).flatten(1), pooled], 1)
         value = torch.tanh(self.value_fc(v)).squeeze(1)
         if with_belief:
-            return logits, value, self.belief(x).flatten(2)             # (B, 12, 100) rank logits
+            return logits, value, self.belief(x).flatten(2)             # (B, ranks, squares) rank logits
         return logits, value
 
 

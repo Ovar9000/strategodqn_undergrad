@@ -6,7 +6,7 @@ import torch
 
 from vec.engine import VecStratego
 
-END_NAMES = {1: 'flag', 2: 'no_moves', 3: 'no_battle', 4: 'turn_limit'}
+END_NAMES = {1: 'flag', 2: 'no_moves', 3: 'no_battle', 4: 'turn_limit', 5: 'back_row'}   # 5: Game of the Generals only
 
 
 def deal(env: VecStratego, idx: torch.Tensor, bank_mover: torch.Tensor, bank_other: Optional[torch.Tensor] = None,

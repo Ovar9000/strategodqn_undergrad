@@ -37,15 +37,15 @@ from typing import Dict, Optional
 import torch
 import torch.nn.functional as F
 
-from vec.engine import NUM_ACTIONS, NUM_SQUARES, VecStratego, encode
+import vec.gotg
+from vec.games import GAMES, game_of
 from vec.ladder import play_match_balanced
 from vec.net import NetPolicy, PolicyValueNet, belief_loss, load, masked_logits, save
 from vec.ppo import side_gae
 from vec.setup_pool import describe, mcmc_steps, setup_value
-from vec.setups import diverse_setup_bank
 
-FLAG_FIELDS = ('own_rev', 'opp_rev', 'own_mov', 'opp_mov', 'own_long', 'opp_long')
 NEG = -1e9
+SCRIPTED = {'gotg-random': 'RandomPolicy', 'gotg-rules': 'RulePolicy'}      # opponents for --game gotg
 
 
 # ------------------------------------------------------------------------------------ pure pieces
@@ -59,13 +59,13 @@ def anneal(progress: float, start: float, end: float, power: float = 1.0) -> flo
     return start * (1.0 + p * (s_end - 1.0)) ** (-power)
 
 
-def magnet_log_probs(legal: torch.Tensor) -> torch.Tensor:
-    """(B, 3600) log-probabilities of the magnet policy: a movable piece uniformly at random, then one
+def magnet_log_probs(legal: torch.Tensor, moves_per_square: int = 36) -> torch.Tensor:
+    """(B, actions) log-probabilities of the magnet policy: a movable piece uniformly at random, then one
     of its legal moves uniformly at random. Illegal moves get NEG."""
-    per_piece = legal.view(-1, NUM_SQUARES, 36).sum(-1)                        # (B, 100)
+    per_piece = legal.view(legal.size(0), -1, moves_per_square).sum(-1)          # (B, squares)
     pieces = (per_piece > 0).sum(1, keepdim=True).clamp_min(1)
     lp = -(per_piece.clamp_min(1).float().log() + pieces.float().log())        # (B, 100)
-    return lp[:, :, None].expand(-1, -1, 36).reshape(-1, NUM_ACTIONS).masked_fill(~legal, NEG)
+    return lp[:, :, None].expand(-1, -1, moves_per_square).flatten(1).masked_fill(~legal, NEG)
 
 
 def advantage_filter(adv: torch.Tensor, valid: torch.Tensor, quantile: float, floor: float):
@@ -85,13 +85,11 @@ def advantage_filter(adv: torch.Tensor, valid: torch.Tensor, quantile: float, fl
 class StateBuffer:
     """T x N compact positions; `positions(flat_idx)` rebuilds (obs, legal, hidden ranks)."""
 
-    def __init__(self, T: int, N: int, env: VecStratego, topk: int = 64):
+    def __init__(self, T: int, N: int, env, topk: int = 64):
         dev = env.device
         z = lambda *s, dt=torch.uint8: torch.zeros(T, N, *s, dtype=dt, device=dev)
-        self.T, self.N, self.env, self.topk = T, N, env, topk
-        self.own, self.opp, self.flags = z(100), z(100), z(100)
-        self.last, self.hist = z(4), z(4)
-        self.nb, self.ply = z(dt=torch.int16), z(dt=torch.int16)
+        self.T, self.N, self.env, self.topk, self.game = T, N, env, topk, game_of(env)
+        self.state = {k: z(*x.shape[1:], dt=x.dtype) for k, x in self.game.pack(env).items()}
         self.act = z(dt=torch.int16)
         self.logp, self.val = z(dt=torch.float32), z(dt=torch.float32)
         self.old_idx = z(topk, dt=torch.int16)            # the data policy's most likely moves ...
@@ -101,39 +99,23 @@ class StateBuffer:
         self.res = z(dt=torch.float32)
 
     def store_state(self, t: int):
-        e = self.env
-        self.own[t], self.opp[t] = e.own.to(torch.uint8), e.opp.to(torch.uint8)
-        bits = torch.zeros_like(self.flags[t])
-        for i, f in enumerate(FLAG_FIELDS):
-            bits |= getattr(e, f).to(torch.uint8) << i
-        self.flags[t] = bits
-        self.last[t], self.hist[t] = e.last.to(torch.uint8), e.own_hist.to(torch.uint8)
-        self.nb[t], self.ply[t] = e.nb.to(torch.int16), e.ply.to(torch.int16)
-        self.side[t] = (e.side < 0).long()
+        for k, x in self.game.pack(self.env).items():
+            self.state[k][t] = x
+        self.side[t] = (self.env.side < 0).long()
 
     def positions(self, b: torch.Tensor):
-        """b: flat indices into T*N. Returns obs (B, 59, 10, 10), legal (B, 3600), hidden (B, 100)."""
-        e = self.env
-        g = lambda x: x.view(self.T * self.N, *x.shape[2:])[b]
-        own, opp, flags = g(self.own).long(), g(self.opp).long(), g(self.flags)
-        f = {name: ((flags >> i) & 1).bool() for i, name in enumerate(FLAG_FIELDS)}
-        obs, _ = encode(own, opp, f['own_rev'], f['opp_rev'], f['opp_mov'], f['opp_long'], g(self.nb).long(),
-                        g(self.ply).long(), e.no_battle_plies, e.max_plies, e.t, own_mov=f['own_mov'],
-                        own_long=f['own_long'], last=g(self.last).long())
-        legal = e._legal_mask(own, opp, g(self.hist).long())
-        hidden = torch.where(f['opp_rev'], torch.zeros_like(opp), opp)
-        return obs, legal, hidden
+        """b: flat indices into T*N. Returns the observation, the legal moves and the hidden enemy ranks."""
+        return self.game.unpack(self.env, {k: x.view(self.T * self.N, *x.shape[2:])[b] for k, x in self.state.items()})
 
     def old_log_probs(self, b: torch.Tensor, legal: torch.Tensor) -> torch.Tensor:
-        """(B, 3600) log-probabilities of the data policy. Legal moves outside its stored top-k (each
-        less likely than all stored ones) get the smallest stored value; illegal moves NEG."""
+        """(B, actions) log-probabilities of the data policy. Legal moves outside its stored top-k share the
+        probability that the stored ones leave; illegal moves get NEG."""
         idx = self.old_idx.view(-1, self.topk)[b].long()
         lp = self.old_lp.view(-1, self.topk)[b].float()
-        floor = lp.masked_fill(lp <= -60, 0.0).amin(1, keepdim=True).clamp(max=-10.0)
-        out = floor.expand(-1, NUM_ACTIONS).clone()
-        keep = lp > -60                                   # unused slots carry -65000
-        safe_lp = torch.where(keep, lp, out.gather(1, idx))
-        out.scatter_(1, idx, safe_lp)
+        keep = lp > -60000                                # unused slots carry -65000
+        left = (1.0 - (lp.exp() * keep).sum(1, keepdim=True)).clamp_min(1e-8)
+        out = (left / (legal.sum(1, keepdim=True) - self.topk).clamp_min(1)).log().expand(-1, legal.size(1)).clone()
+        out.scatter_(1, idx, torch.where(keep, lp, out.gather(1, idx)))
         return out.masked_fill(~legal, NEG)
 
 
@@ -177,6 +159,7 @@ def since_last_eval(elapsed: float, history: list) -> float:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--game', default='stratego', choices=list(GAMES))
     ap.add_argument('--init', default=None)
     ap.add_argument('--channels', type=int, default=128)
     ap.add_argument('--blocks', type=int, default=10)
@@ -210,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--snapshot-every', type=int, default=40)
     ap.add_argument('--league-size', type=int, default=6)
     ap.add_argument('--no-battle', type=int, default=200, help='plies without a battle before a training draw')
-    ap.add_argument('--bank', default=None, help='setup bank .pt ((M, 40) ranks); default: diverse_setup_bank')
+    ap.add_argument('--bank', default=None, help='setup bank .pt ((M, squares) ranks); default: the bank of the game')
     ap.add_argument('--bank-size', type=int, default=20000)
     ap.add_argument('--setup-pool', type=int, default=0, help='size of the co-trained setup pool (0 = off; vec/setup_pool.py)')
     ap.add_argument('--setup-share', type=float, default=0.7, help='share of the dealt setups that come from the pool')
@@ -221,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--eval-every-min', type=float, default=10.0)
     ap.add_argument('--eval-games', type=int, default=400)
     ap.add_argument('--save-every-min', type=float, default=10.0, help='how much training a crash can cost')
-    ap.add_argument('--eval-ref', nargs='*', default=[], help='name=path of frozen reference networks')
+    ap.add_argument('--eval-ref', nargs='*', default=[], help='name=path of frozen reference networks (gotg-random, gotg-rules: scripted ones)')
     ap.add_argument('--keep', type=int, default=2, help='numbered checkpoints kept on disk')
     ap.add_argument('--burn-in', type=int, default=0, help='plies played without training before the first iteration '
                     '(also after a resume), so that the games in progress are of all ages and not all at ply 0')
@@ -230,9 +213,9 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def load_bank(path: Optional[str], size: int, seed: int, dev) -> torch.Tensor:
+def load_bank(path: Optional[str], size: int, seed: int, dev, game=GAMES['stratego']) -> torch.Tensor:
     if path is None:
-        return diverse_setup_bank(size, seed=seed).to(dev)
+        return game.setup_bank(size, seed).to(dev)
     return torch.load(path, map_location=dev, weights_only=True).long()
 
 
@@ -255,6 +238,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     torch.manual_seed(args.seed)
+    game = GAMES[args.game]
     dev = torch.device(args.device or ('cuda' if torch.cuda.is_available() else 'cpu'))
     amp = dev.type == 'cuda'
     if amp:
@@ -284,7 +268,7 @@ def main(argv=None):
         iteration, decisions, elapsed0, history = ck['iteration'], ck['decisions'], ck['elapsed'], ck['history']
     else:
         ck = None
-        net = load(args.init, dev) if args.init else new_net(dict(channels=args.channels, blocks=args.blocks))
+        net = load(args.init, dev) if args.init else new_net(dict(channels=args.channels, blocks=args.blocks, **game.net_config))
         ema = copy.deepcopy(net)
     opt = torch.optim.Adam(net.parameters(), lr=args.lr, eps=1e-5, fused=amp)
     if ck is not None:
@@ -295,24 +279,24 @@ def main(argv=None):
     refs = {}
     for spec in args.eval_ref:
         name, path = spec.split('=', 1)
-        refs[name] = load(path, dev).eval()
+        refs[name] = getattr(vec.gotg, SCRIPTED[path])() if path in SCRIPTED else NetPolicy(load(path, dev).eval(), 1.0)
     if ck is not None:                          # not the random numbers of iteration 0 again (the banks keep their own seed)
         torch.manual_seed(args.seed + 1_000_003 * iteration)
     say(f'[damped] {args}' + (f' (resumed at iteration {iteration})' if ck is not None else ''))
 
     N, T = args.envs, args.steps
-    bank = load_bank(args.bank, args.bank_size, args.seed, dev)
-    eval_bank = diverse_setup_bank(args.bank_size, seed=10_000 + args.seed).to(dev)
+    bank = load_bank(args.bank, args.bank_size, args.seed, dev, game)
+    eval_bank = game.setup_bank(args.bank_size, 10_000 + args.seed).to(dev)
     pool, pool_v = None, None
     if args.setup_pool:
         pool = ck['pool'].to(dev).long() if ck is not None and ck.get('pool') is not None else \
-            (load_bank(args.setup_init, args.setup_pool, args.seed, dev))[:args.setup_pool]
-    env = VecStratego(N, dev, no_battle_plies=args.no_battle)
+            (load_bank(args.setup_init, args.setup_pool, args.seed, dev, game))[:args.setup_pool]
+    env = game.make_env(N, dev, no_battle_plies=args.no_battle)
     ar = torch.arange(N, device=dev)
     buf = StateBuffer(T, N, env)
     opponent = torch.full((N,), -1, dtype=torch.long, device=dev)     # -1 self-play, j = snapshot j
     learner_side = torch.ones(N, dtype=torch.long, device=dev)
-    ends = torch.zeros(5, device=dev)
+    ends = torch.zeros(6, device=dev)
     tally = torch.zeros(3, device=dev)                                # vs snapshots: win / loss / draw
     count = {'plies': 0.0, 'games': 0}
 
@@ -358,7 +342,7 @@ def main(argv=None):
         idx = done.nonzero().flatten()
         if idx.numel() == 0:
             return
-        ends.add_(torch.bincount(env.end_type[idx], minlength=5).float())
+        ends.add_(torch.bincount(env.end_type[idx], minlength=6).float())
         count['plies'] += float(env.ply[idx].sum())
         count['games'] += idx.numel()
         sn = idx[opponent[idx] >= 0]
@@ -385,8 +369,8 @@ def main(argv=None):
         entry: Dict[str, object] = {'iteration': iteration, 'decisions': decisions, 'hours': elapsed / 3600}
         for name, ref in refs.items():
             # with a setup pool the complete player is judged: its own setups against the reference on the fixed bank
-            r = play_match_balanced(NetPolicy(ema, 1.0), NetPolicy(ref, 1.0), args.eval_games,
-                                    eval_bank if pool is None else pool, dev, bank_b=eval_bank)
+            r = play_match_balanced(NetPolicy(ema, 1.0), ref, args.eval_games,
+                                    eval_bank if pool is None else pool, dev, bank_b=eval_bank, game=game)
             entry[name] = r
             say(f"[eval] it {iteration} {elapsed / 3600:.2f}h vs {name}: {r['wins']}/{r['losses']}/{r['draws']} "
                 f"score {100 * r['score_rate']:.1f}% plies {r['plies']:.0f}")
@@ -468,7 +452,7 @@ def main(argv=None):
                 with torch.no_grad():
                     obs, legal, hidden = buf.positions(b)
                     leg = legal[:mb]
-                    old_all, mag = buf.old_log_probs(b_sel, leg), magnet_log_probs(leg)
+                    old_all, mag = buf.old_log_probs(b_sel, leg), magnet_log_probs(leg, game.moves_per_square)
                 with autocast():
                     lg, v, bel = net(obs.contiguous(memory_format=torch.channels_last), with_belief=True)
                 p_loss, st = policy_loss(lg[:mb], leg, f_act[b_sel].long(), f_logp[b_sel], old_all, mag, f_adv[b_sel],
@@ -490,7 +474,7 @@ def main(argv=None):
         t_train = time.time() - t0
         if pool is not None:
             tau = anneal(progress, args.setup_tau, args.setup_tau_end)
-            pool, pool_v, pool_acc = mcmc_steps(ema, pool, setup_value(ema, pool), args.setup_steps, tau)
+            pool, pool_v, pool_acc = mcmc_steps(ema, pool, setup_value(ema, pool, game=game), args.setup_steps, tau, game=game)
         if args.p_snapshot > 0 and iteration % args.snapshot_every == 0:
             league.append(copy.deepcopy(ema).eval())
             if len(league) > args.league_size:                       # keep the oldest and the newest ones
@@ -504,10 +488,11 @@ def main(argv=None):
                 f"clip {s.get('clip', 0):.2f} gn {s.get('gn', 0):.2f} ev {float(ev):.2f} belief {s.get('belief', 0):.3f} | "
                 f"games {count['games']} len {count['plies'] / max(count['games'], 1):.0f} ends flag {int(ends[1])} "
                 f"nomove {int(ends[2])} nobattle {int(ends[3])} limit {int(ends[4])}"
+                + (f' backrow {int(ends[5])}' if args.game == 'gotg' else '')
                 + (f" | snap {int(tally[0])}/{int(tally[1])}/{int(tally[2])}" if league else '')
                 + (f" | pool V {float(pool_v.mean()):+.3f} sd {float(pool_v.std()):.3f} acc {pool_acc:.2f} tau {tau:.3f}"
                    if pool is not None else ''))
-            if pool is not None and iteration % 100 == 0:
+            if pool is not None and iteration % 100 == 0 and args.game == 'stratego':
                 say('[pool] ' + ' '.join(f'{k} {v:.2f}' for k, v in describe(pool).items()))
             ends.zero_()
             tally.zero_()

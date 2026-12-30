@@ -293,6 +293,7 @@ def play_match_balanced(
     max_plies: int = 1500,
     no_battle_plies: int = 200,
     bank_b: Optional[torch.Tensor] = None,
+    game=None,
 ) -> Dict[str, float]:
     """Like `vec.arena.play_match`, with exact 4-way balance over colors (P1/P2) and starting player.
 
@@ -300,7 +301,10 @@ def play_match_balanced(
     so for any multiple of 4 games A is evenly split across (P1 first, P1 second, P2 first, P2 second).
     Each game draws independent setups from `bank` (and `bank_b` if supplied).
     """
-    env = VecStratego(num_games, device, max_plies=max_plies, no_battle_plies=no_battle_plies)
+    if game is None or game.name == 'stratego':
+        env = VecStratego(num_games, device, max_plies=max_plies, no_battle_plies=no_battle_plies)
+    else:
+        env = game.make_env(num_games, device)                  # another game (vec/games.py), its own limits
     all_idx = torch.arange(num_games, device=env.device)
     a_side = torch.where(all_idx % 2 == 0, 1, -1)
     start = torch.where((all_idx // 2) % 2 == 0, 1, -1)
