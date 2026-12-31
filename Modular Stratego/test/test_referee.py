@@ -70,6 +70,15 @@ def test_plan_stops_and_refuses(bot):
     assert len(g.plies) == 2 and 'plan stopped' in g.news[-1]
 
 
+def test_plan_does_not_walk_into_contact(bot):
+    g = Game('e', ['x'], parse_setup(SETUP), bot, CPU, start=1)
+    g._bot_moves = lambda: g.env.step(g.env.legal.float().argmax(1)) and False
+    g.plan(['E4E5', 'E5E6', 'E6E7'])                                  # E6 is beside the enemy's front row
+    assert [p['move'] for p in g.plies] == [[64, 54]] and 'plan stopped before E5E6' in g.news[-1]
+    g.plan(['E5E6'])                                                  # asked for on its own it is played
+    assert g.plies[-1]['move'] == [54, 44]
+
+
 def test_two_players_consult(bot):
     g = Game('d', ['x', 'y'], parse_setup(SETUP), bot, CPU, start=1)
     g.propose('x', ['A4A5', 'B4B5'], 'left')

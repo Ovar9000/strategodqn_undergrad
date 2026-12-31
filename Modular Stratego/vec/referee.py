@@ -16,7 +16,7 @@ web/replay.html. The network plays as web/play.html does with its default settin
 average, the safety filter, and its policy sharpened to temperature 1/2 among moves of at least 3%.
 
 A list of moves is a plan. It is played move by move and stops at the first battle, at an enemy piece arriving next
-to one of the player's, and at an illegal move.
+to one of the player's, at an illegal move, and before a later move that attacks or ends beside an enemy piece.
 
 Two players of one side propose without seeing each other's proposal. If the first moves agree, the common part of
 the two plans is played. If not, both read the other's reasons and propose again; if they still differ, one of them
@@ -174,6 +174,12 @@ class Game:
         own = self.env.own[0]
         return any(0 <= q < 100 and int(own[q]) for q in self._neighbours(d))
 
+    def _contact(self, action: int) -> bool:
+        """The player's move attacks, or ends beside an enemy piece that is not a known Bomb."""
+        e, d = self.env, int(self.env.t.act_to[action])
+        enemy = lambda q: int(e.opp[0, q]) > 0 and not (bool(e.opp_rev[0, q]) and SYMBOLS[int(e.opp[0, q])] == 'B')
+        return int(e.opp[0, d]) > 0 or any(enemy(q) for q in self._neighbours(d))
+
     @staticmethod
     def _neighbours(q: int) -> List[int]:
         r, c = divmod(q, 10)
@@ -199,6 +205,9 @@ class Game:
                 a = self.action(m)
             except ValueError as e:
                 self.news.append(f'plan stopped: {e}')
+                return
+            if i and self._contact(a):
+                self.news.append(f'plan stopped before {m}: it ends next to an enemy piece or attacks one')
                 return
             battle = self._play(a)
             stop = self.over or self._bot_moves()
