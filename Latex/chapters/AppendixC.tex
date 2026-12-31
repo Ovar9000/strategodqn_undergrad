@@ -2900,6 +2900,36 @@ them is a trap. How much the enemy can infer about one's own piece depends on th
 showing it to the network would leak that rank.
 
 % ------------------------------------------------------------------------------------------
+\section{Three games against language models, and a weakness against hidden Bombs}
+\label{sec:play-test}
+
+\paragraph{Change.} A text referee (\texttt{vec/referee.py}) lets anyone who can read a board as text play
+\texttt{damped\_1}, with the settings of the web page and with the network's hidden pieces kept on the server. Two
+large language models used it: Claude Opus 5.6 alone, Gemini 4 Neon alone, and then both together. In the joint game each
+proposed a move with a reason before seeing the other's; if the moves differed they discussed them once, and an
+alternating casting vote settled what remained.
+
+\paragraph{Why.} All earlier opponents were scripted players or relatives of the network. The exam of
+Section~\ref{sec:exam} had already shown that such tests can miss what an unfamiliar opponent would find.
+
+\paragraph{Result.} The network won the first game by capturing the Flag (345 plies) and lost the joint game the same way (322 plies).
+The second game is recorded as a win by resignation after 660 plies, but it should be read as unfinished: the
+language model was ahead, the network's own value was $-0.59$, and it resigned only because it had been told, wrongly, that it
+could no longer win. Three games against three different opponents give no win rate, and the referee's handling of queued
+moves was improved between the second and the third.
+
+The games did show a repeated mistake. Seven pieces of rank 6 or higher were lost by attacking hidden Bombs, four of
+them in the joint game (two Majors, a Colonel and a Captain). These were not accidents of sampling: six of the seven moves had a
+probability between 0.76 and 1.00, and the network valued six of the seven positions in its own favour. Several of these pieces were
+cornered, or stood deep in the enemy's half with little else to attack. The play-time filter (Section~\ref{sec:phase-b}) does not
+prevent this, because it stops only attacks that are certain to fail. The cause was not tested. One possible explanation is that
+opponents in self-play place and guard their Bombs in the network's own way, so that Bombs used as decoys are rare in training;
+a count of such attacks in self-play games and against varied setups would decide it.
+
+\paragraph{Lesson.} A few games against an opponent of a different kind, read move by move, can point to a weakness that thousands of
+games against relatives did not make visible. They suggest what to measure next; they do not measure strength.
+
+% ------------------------------------------------------------------------------------------
 \section{Engineering notes}
 \label{sec:engineering}
 
